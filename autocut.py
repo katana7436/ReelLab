@@ -59,6 +59,7 @@ PIXELS = []   # downsampled RGB samples of your footage, for colour matching
 
 
 SRC = DATA / "raw"
+LONG_TAKE_PIECE = 3.0   # seconds; shots longer than 2x this are cut into pieces of about this length
 EXCLUDE = set()   # file names to skip (--exclude), e.g. a clip filmed sideways
 OUTDIR = DATA / "output"
 
@@ -77,7 +78,12 @@ def find_shots(min_len):
         dur = cap.get(cv2.CAP_PROP_FRAME_COUNT) / src_fps
         scenes = detect(str(clip), ContentDetector(threshold=27))
         ranges = [(s.get_seconds(), e.get_seconds()) for s, e in scenes] or [(0.0, dur)]
+        # one long take (gym sets, walks) -> several ~3 s pieces, so the reel can use different moments of it
+        split = []
         for (t0, t1) in ranges:
+            n = max(1, int((t1 - t0) // LONG_TAKE_PIECE))
+            split += [(t0 + (t1 - t0) * k / n, t0 + (t1 - t0) * (k + 1) / n) for k in range(n)]
+        for (t0, t1) in split:
             if t1 - t0 < min_len:
                 continue
             mid = (t0 + t1) / 2
@@ -150,8 +156,13 @@ def assign(shots, slots):
     hero = max(usable, key=lambda s: s["score"])
     pool = sorted([s for s in usable if s is not hero], key=lambda s: -s["score"])
     need = len(slots) - 1
-    picked = pool[:need]
-    picked.sort(key=lambda s: (s["clip_index"], s["start"]))   # keep trip order
+    # best piece of every clip first (in trip order), then second-best pieces, ... so one long
+    # take never fills the reel and two pieces of the same take are rarely back to back
+    rank, seen = {}, {}
+    for s in pool:
+        rank[id(s)] = seen.get(s["clip_index"], 0); seen[s["clip_index"]] = rank[id(s)] + 1
+    picked = sorted(pool, key=lambda s: (rank[id(s)], -s["score"]))[:need]
+    picked.sort(key=lambda s: (rank[id(s)], s["clip_index"], s["start"]))
     timeline = []
     for slot in slots:
         a, b = slot[0], slot[1]
@@ -337,8 +348,9 @@ def main():
     print(f"  {len(shots)} shots, {sum(s['reject'] for s in shots)} rejected (too dark/bright)")
     lut = a.lut
     if style:
-        lut = build_match_lut(style, OUTDIR / "match_reference.cube", a.match_strength)
-        print("  built output\\match_reference.cube (also usable in Resolve)")
+        if not a.lut:   # an explicit --lut (e.g. a hand-made look) wins over the automatic match
+            lut = build_match_lut(style, OUTDIR / "match_reference.cube", a.match_strength)
+            print("  built output\\match_reference.cube (also usable in Resolve)")
         p = style["pacing"]
         print("2/4 reading the beat..."); slots, tempo, beats = beat_slots(
             music, length, target_shot=p["median_shot"] or 0.8,
