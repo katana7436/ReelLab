@@ -1,12 +1,7 @@
 #!/bin/bash
-# Double-click: downloads every link in reference/<trip>/links.txt, then analyses its style.
+# Double-click: downloads the reference reels in reference/<project>/links.txt and analyses their style.
+# No links yet? It asks you for one.
 cd "$(dirname "$0")"
-PY=./.venv/bin/python
-for T in reference/*/; do
-  T="${T%/}"; [ -f "$T/links.txt" ] || continue
-  echo; echo "===== $(basename "$T") ====="
-  "$PY" -m yt_dlp -a "$T/links.txt" -P "$T" -o "%(uploader)s_%(id)s.%(ext)s" -f "bv*[height<=1920]+ba/b" \
-      --merge-output-format mp4 --no-playlist --download-archive "$T/_downloaded.txt"
-  "$PY" analyze_style.py --trip "$(basename "$T")"
-done
+if [ ! -x ./.venv/bin/python ]; then echo "ReelLab is not installed yet - double-click INSTALL.command first."; read -n 1 -s -r -p "Press any key to close"; exit 1; fi
+./.venv/bin/python fetch_refs.py "$@"
 echo; read -n 1 -s -r -p "Press any key to close"

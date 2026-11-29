@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#0b0b0d">
+<title>ReelLab</title>
+<style>
+:root{--bg:#0b0b0d;--panel:#151518;--line:#26262b;--text:#f4f4f5;--dim:#9a9aa3;--acc:#ffd60a;--accT:#111;--bad:#ff5a4f;--ok:#4cd38a;
+  --r:16px;--safeT:env(safe-area-inset-top);--safeB:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+button,input{font:inherit;color:inherit}
+.screen{display:none;min-height:100vh;padding:calc(14px + var(--safeT)) 18px calc(110px + var(--safeB))}
+.screen.on{display:block}
+h1{font-size:26px;letter-spacing:-.02em;margin:6px 0 4px}
+h2{font-size:17px;margin:0 0 10px}
+.sub{color:var(--dim);margin:0 0 22px}
+.bar{display:flex;align-items:center;gap:10px;margin-bottom:14px;min-height:40px}
+.bar .t{flex:1;font-weight:650;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.icon{width:40px;height:40px;border-radius:12px;border:0;background:var(--panel);display:grid;place-items:center;flex:none}
+.icon:disabled{opacity:.35}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:54px;border:0;border-radius:var(--r);
+  background:var(--acc);color:var(--accT);font-weight:700;font-size:16px}
+.btn.sec{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+.btn:disabled{opacity:.4}
+.dock{position:fixed;left:0;right:0;bottom:0;padding:12px 18px calc(14px + var(--safeB));background:linear-gradient(transparent,var(--bg) 30%)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:12px}
+.step{display:flex;gap:14px;align-items:flex-start}
+.num{flex:none;width:28px;height:28px;border-radius:50%;background:var(--line);display:grid;place-items:center;font-weight:700;font-size:13px}
+.num.done{background:var(--ok);color:#06210f}
+.field{width:100%;min-height:50px;border-radius:12px;border:1px solid var(--line);background:#0f0f12;padding:0 14px;font-size:15px;outline:none}
+.field:focus{border-color:var(--acc)}
+.link{background:none;border:0;color:var(--acc);padding:8px 0;font-weight:600}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#0f0f12;border-radius:999px;padding:8px 14px;font-weight:600}
+.chip.on{background:var(--acc);color:var(--accT);border-color:var(--acc)}
+.files{margin-top:10px;color:var(--dim);font-size:13px}
+.reel{display:flex;gap:14px;align-items:center;padding:12px}
+.reel .th{width:54px;height:96px;border-radius:10px;background:#222 center/cover;flex:none}
+.reel .meta{flex:1;min-width:0}
+.reel .n{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tag{display:inline-block;font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;background:var(--line);color:var(--dim);margin-top:4px}
+.tag.ok{background:#14321f;color:var(--ok)}.tag.run{background:#3a3208;color:var(--acc)}.tag.bad{background:#3b1513;color:var(--bad)}
+.empty{color:var(--dim);text-align:center;padding:50px 20px}
+.pin{display:flex;justify-content:center;margin:26px 0}
+.pin input{width:100%;max-width:300px;height:64px;text-align:center;font-size:30px;font-weight:700;letter-spacing:.45em;padding-left:.45em;
+  border-radius:14px;border:1px solid var(--line);background:var(--panel);outline:none}
+.pin input:focus{border-color:var(--acc)}
+.err{color:var(--bad);min-height:22px;text-align:center;white-space:pre-wrap}
+.prog{height:6px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:10px}
+.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.steps .step{padding:12px 0;border-bottom:1px solid var(--line);align-items:center}
+.steps .step:last-child{border:0}
+.spin{width:28px;height:28px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--acc);animation:sp 1s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+/* editor */
+.stage{display:flex;justify-content:center;margin:0 -18px 12px;background:#000}
+.stage video{height:min(52vh,560px);max-width:100%;aspect-ratio:9/16;background:#000;display:block}
+.tl{display:flex;gap:3px;overflow-x:auto;padding:8px 2px 12px;scroll-snap-type:x proximity;scrollbar-width:none}
+.tl::-webkit-scrollbar{display:none}
+.clip{flex:none;height:86px;border-radius:9px;background:#222 center/cover;position:relative;border:2px solid transparent;scroll-snap-align:center}
+.clip.sel{border-color:var(--acc)}
+.clip span{position:absolute;left:4px;bottom:3px;font-size:10px;font-weight:700;text-shadow:0 1px 3px #000}
+.tools{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:6px 0 12px}
+.tool{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:600}
+.tool:disabled{opacity:.35}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;z-index:20}
+.sheet.on{display:block}
+.sheet .in{position:absolute;left:0;right:0;bottom:0;max-height:78vh;overflow:auto;background:var(--bg);border-radius:20px 20px 0 0;padding:16px 18px calc(18px + var(--safeB))}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.grid button{aspect-ratio:9/16;border:0;border-radius:10px;background:#222 center/cover;position:relative}
+.grid button span{position:absolute;right:5px;bottom:4px;font-size:11px;font-weight:700;text-shadow:0 1px 3px #000}
+.row{display:flex;justify-content:space-between;color:var(--dim);font-size:13px}
+.toast{position:fixed;left:50%;top:calc(14px + var(--safeT));transform:translateX(-50%);background:#222;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:30;display:none;max-width:90vw}
+svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<div class="toast" id="toast"></div>
+
+<!-- pair -->
+<section class="screen" id="s-pair">
+  <h1>Connect</h1>
+  <p class="sub">Type the 6-digit PIN shown in the ReelLab window on your computer.</p>
+  <div class="pin" id="pin"></div>
+  <p class="err" id="pairErr"></p>
+</section>
+
+<!-- home -->
+<section class="screen" id="s-home">
+  <div class="bar"><div class="t" style="font-size:24px">ReelLab</div><button class="icon" id="pcBtn" style="display:none;margin-left:auto" onclick="app.disconnect()" aria-label="Change computer"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H4zM8 20h8M12 16v4"/></svg></button></div>
+  <div id="reels"></div>
+  <div class="dock"><button class="btn" onclick="go('#new')"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New reel</button></div>
+</section>
+
+<!-- new reel -->
+<section class="screen" id="s-new">
+  <div class="bar"><button class="icon" onclick="go('#home')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><div class="t">New reel</div></div>
+  <div class="card"><div class="step"><div class="num" id="n1">1</div><div style="flex:1">
+    <h2>Reference reel</h2>
+    <input class="field" id="link" inputmode="url" placeholder="Paste an Instagram / YouTube link" autocomplete="off">
+    <button class="link" onclick="$('#refFile').click()">or upload the reference video</button>
+    <input type="file" id="refFile" accept="video/*" hidden>
+    <div class="files" id="refInfo">Its pacing, beat and colour are copied. Leave empty for a default style.</div>
+  </div></div></div>
+  <div class="card"><div class="step"><div class="num" id="n2">2</div><div style="flex:1">
+    <h2>Your clips</h2>
+    <button class="btn sec" onclick="$('#clips').click()"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>Choose videos</button>
+    <input type="file" id="clips" accept="video/*" multiple hidden>
+    <div class="files" id="clipInfo">Pick as many as you like.</div>
+  </div></div></div>
+  <div class="card"><div class="step"><div class="num" id="n3">3</div><div style="flex:1">
+    <h2>Song</h2>
+    <button class="btn sec" onclick="$('#song').click()"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Choose a song</button>
+    <input type="file" id="song" accept="audio/*" hidden>
+    <div class="files" id="songInfo"></div>
+  </div></div></div>
+  <div class="card"><h2>Length</h2>
+    <div class="chips" id="len"><button class="chip on" data-v="">Like the reference</button><button class="chip" data-v="15">15 s</button><button class="chip" data-v="30">30 s</button></div>
+  </div>
+  <div class="dock"><button class="btn" id="make" onclick="make()">Make my reel</button>
+    <div class="prog" id="upProg" style="display:none"><i></i></div></div>
+</section>
+
+<!-- progress -->
+<section class="screen" id="s-job">
+  <div class="bar"><button class="icon" onclick="go('#home')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><div class="t" id="jobTitle">Making your reel</div></div>
+  <div class="card steps" id="jobSteps"></div>
+  <p class="err" id="jobErr" style="text-align:left;white-space:pre-line"></p>
+  <p class="sub" id="jobNote">You can lock your phone; your computer keeps working.</p>
+  <div class="dock" id="jobDock" style="display:none"><button class="btn sec" onclick="go('#new')">Try again</button></div>
+</section>
+
+<!-- editor -->
+<section class="screen" id="s-edit">
+  <div class="bar">
+    <button class="icon" onclick="leaveEdit()" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <div class="t" id="edTitle"></div>
+    <button class="icon" id="undo" onclick="undo()" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button>
+  </div>
+  <div class="stage"><video id="vid" playsinline controls preload="metadata"></video></div>
+  <div class="row"><span id="edInfo"></span><button class="link" style="padding:0" onclick="playAll()">Play edit</button></div>
+  <div class="tl" id="strip"></div>
+  <div id="clipTools">
+    <div class="tools">
+      <button class="tool" id="tLeft" onclick="move(-1)"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>Earlier</button>
+      <button class="tool" id="tRight" onclick="move(1)"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>Later</button>
+      <button class="tool" onclick="openSwap()"><svg viewBox="0 0 24 24"><path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>Swap</button>
+      <button class="tool" onclick="del()"><svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>Delete</button>
+    </div>
+    <div class="row"><span>Which part of the shot</span><span id="inLbl"></span></div>
+    <input type="range" id="inR" step="0.033" oninput="slide(this.value)" onchange="commitSlide()">
+  </div>
+  <div class="dock"><button class="btn" id="done" onclick="finish()">Save &amp; render</button></div>
+</section>
+
+<!-- result -->
+<section class="screen" id="s-done">
+  <div class="bar"><button class="icon" onclick="go('#home')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><div class="t" id="doneTitle">Your reel</div></div>
+  <div class="stage"><video id="final" playsinline controls></video></div>
+  <div id="renderBox" class="card" style="display:none"><div class="step" style="align-items:center"><div class="spin"></div><div id="renderMsg">Rendering...</div></div></div>
+  <div class="dock" style="display:grid;gap:10px">
+    <button class="btn" id="saveBtn" onclick="saveToPhone()"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save to phone</button>
+    <button class="btn sec" onclick="go('#edit/'+S.trip)">Edit timeline</button>
+  </div>
+</section>
+
+<!-- swap sheet -->
+<div class="sheet" id="swap" onclick="if(event.target===this)closeSwap()"><div class="in">
+  <div class="bar"><div class="t">Swap this shot</div><button class="icon" onclick="closeSwap()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+  <div class="grid" id="pool"></div>
+</div></div>
+
+<script>
+const $ = s => document.querySelector(s), enc = encodeURIComponent;
+const S = {trip: null, tl: null, shots: [], sel: 0, hist: [], files: {clips: [], song: null, ref: null}, len: "", poll: null};
+const app = window.ReelLabApp || null;          // native bridge inside the Android app (optional)
+
+function toast(m, ms = 2600) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", ms); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({error: "connection problem"}));
+  if (r.status === 401 && j.pair) { go("#pair"); throw new Error("not paired"); }
+  if (!r.ok || typeof j.error === "string") throw new Error(j.error || r.statusText);   // a job's own "error": true is data, not a failed request
+  return j;
+}
+function show(id) { document.querySelectorAll(".screen").forEach(s => s.classList.toggle("on", s.id === "s-" + id)); scrollTo(0, 0); }
+// the Android app calls this when a reel link is shared into it from Instagram
+window.reellabShare = url => { S.sharedLink = url; go("#new"); };
+function go(h) { if (location.hash === h) route(); else location.hash = h; }
+window.addEventListener("hashchange", route);
+if (app && app.disconnect) document.addEventListener("DOMContentLoaded", () => $("#pcBtn").style.display = "");
+function route() {
+  clearInterval(S.poll); $("#vid").pause(); $("#final").pause();
+  const [r, arg] = location.hash.slice(1).split("/");
+  if (r === "pair") return pairScreen();
+  if (r === "new") return newScreen();
+  if (r === "job") return jobScreen(arg);
+  if (r === "edit") return editScreen(arg);
+  if (r === "done") return doneScreen(arg);
+  home();
+}
+
+/* ---------- pairing ---------- */
+function pairScreen() {
+  show("pair");
+  $("#pin").innerHTML = `<input id="pinIn" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="------" aria-label="PIN">`;
+  const inp = $("#pinIn");
+  inp.oninput = () => { inp.value = inp.value.replace(/\D/g, "").slice(0, 6); $("#pairErr").textContent = ""; if (inp.value.length === 6) tryPin(); };
+  setTimeout(() => inp.focus(), 100);
+}
+async function tryPin() {
+  const inp = $("#pinIn"), pin = inp.value;
+  inp.disabled = true;
+  try { await api("/api/pair", {pin}); go("#home"); }
+  catch (e) { $("#pairErr").textContent = e.message; inp.value = ""; }
+  inp.disabled = false; inp.focus();
+}
+
+/* ---------- home ---------- */
+async function home() {
+  show("home");
+  let j; try { j = await api("/api/reels"); } catch (e) { if (e.message !== "not paired") $("#reels").innerHTML = `<p class="empty">${e.message}</p>`; return; }
+  S.defaultSong = j.default_song;
+  const list = j.reels.filter(r => r.has_timeline || r.state !== "new");
+  $("#reels").innerHTML = list.length ? list.map(r => {
+    const tag = r.state === "running" || r.state === "queued" ? `<span class="tag run">Making...</span>`
+      : r.state === "error" ? `<span class="tag bad">Failed</span>` : r.has_video ? `<span class="tag ok">Ready</span>` : `<span class="tag">Draft</span>`;
+    const dest = r.state === "running" || r.state === "queued" || r.state === "error" ? `#job/${r.trip}` : `#done/${r.trip}`;
+    return `<div class="card reel" onclick="go('${dest}')"><div class="th" data-trip="${r.trip}"></div>
+      <div class="meta"><div class="n">${esc(r.title)}</div><div class="files" style="margin:2px 0 0">${r.clips} clips</div>${tag}</div>
+      <svg viewBox="0 0 24 24" style="color:var(--dim)"><path d="M9 18l6-6-6-6"/></svg></div>`;
+  }).join("") : `<p class="empty">No reels yet.<br>Tap <b>New reel</b> to make your first one.</p>`;
+  list.filter(r => r.has_timeline).forEach(async r => {     // first clip as the cover
+    try { const t = await api(`/api/timeline?trip=${enc(r.trip)}`); const c = t.timeline.clips[0];
+      document.querySelector(`.th[data-trip="${r.trip}"]`).style.backgroundImage = `url('${thumbUrl(r.trip, c.file, c.src_in + c.dur / 2)}')`; } catch (e) {}
+  });
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+/* ---------- new reel ---------- */
+function newScreen() {
+  show("new");
+  S.files = {clips: [], song: null, ref: null};
+  $("#link").value = S.sharedLink || ""; S.sharedLink = null; $("#clips").value = ""; $("#song").value = ""; $("#refFile").value = "";
+  $("#clipInfo").textContent = "Pick as many as you like.";
+  $("#refInfo").textContent = "Its pacing, beat and colour are copied. Leave empty for a default style.";
+  $("#songInfo").textContent = S.defaultSong ? `Or leave it: your computer's song (${S.defaultSong}) is used.` : "Use music you're allowed to post.";
+  $("#upProg").style.display = "none"; $("#make").disabled = false; marks();
+  if (S.defaultSong === undefined)        // opened straight here (refresh, or a link shared into the app)
+    api("/api/reels").then(j => { S.defaultSong = j.default_song || null; if (!S.files.song && S.defaultSong) $("#songInfo").textContent = `Or leave it: your computer's song (${S.defaultSong}) is used.`; marks(); }).catch(() => {});
+}
+const mb = n => (n / 1048576).toFixed(n > 1048576 * 100 ? 0 : 1) + " MB";
+$("#clips").onchange = e => { S.files.clips = [...e.target.files]; const t = S.files.clips.reduce((a, f) => a + f.size, 0);
+  $("#clipInfo").textContent = S.files.clips.length ? `${S.files.clips.length} videos, ${mb(t)}` : "Pick as many as you like."; marks(); };
+$("#song").onchange = e => { S.files.song = e.target.files[0] || null; $("#songInfo").textContent = S.files.song ? S.files.song.name : ""; marks(); };
+$("#refFile").onchange = e => { S.files.ref = e.target.files[0] || null; if (S.files.ref) { $("#link").value = ""; $("#refInfo").textContent = "Reference: " + S.files.ref.name; } marks(); };
+$("#link").oninput = marks;
+$("#len").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; S.len = b.dataset.v; [...$("#len").children].forEach(c => c.classList.toggle("on", c === b)); };
+function marks() {
+  $("#n1").classList.toggle("done", !!($("#link").value.trim() || S.files.ref));
+  $("#n2").classList.toggle("done", S.files.clips.length > 0);
+  $("#n3").classList.toggle("done", !!(S.files.song || S.defaultSong));
+}
+function upload(trip, kind, file, done, total) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `/api/upload?trip=${enc(trip)}&kind=${kind}&name=${enc(file.name)}`);
+    x.upload.onprogress = e => { $("#upProg i").style.width = (100 * (done + e.loaded) / total) + "%"; };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} x.status === 200 ? res(j) : rej(new Error(j.error || "upload failed")); };
+    x.onerror = () => rej(new Error("upload failed - is your computer still on the same Wi-Fi?"));
+    x.send(file);
+  });
+}
+async function make() {
+  const link = $("#link").value.trim();
+  if (!S.files.clips.length) return toast("Choose your clips first");
+  if (!S.files.song && !S.defaultSong) return toast("Choose a song first");
+  if (link && !/^https?:\/\/\S+$/.test(link)) return toast("That link doesn't look right");
+  const d = new Date(), title = "Reel " + d.toLocaleDateString(undefined, {day: "numeric", month: "short"}) + " " + d.toTimeString().slice(0, 5);
+  const trip = "reel_" + d.toISOString().slice(0, 19).replace(/\D/g, "");
+  const all = [...S.files.clips.map(f => ["clip", f]), ...(S.files.song ? [["song", S.files.song]] : []), ...(S.files.ref ? [["reference", S.files.ref]] : [])];
+  const total = all.reduce((a, [, f]) => a + f.size, 0);
+  $("#make").disabled = true; $("#upProg").style.display = "block";
+  try {
+    let done = 0;
+    for (const [i, [kind, f]] of all.entries()) {
+      $("#make").textContent = `Sending ${i + 1} of ${all.length}...`;
+      await upload(trip, kind, f, done, total); done += f.size;
+    }
+    $("#make").textContent = "Starting...";
+    await api(`/api/make?trip=${enc(trip)}`, {link: S.files.ref ? "" : link, length: S.len || null, title});
+    go("#job/" + trip);
+  } catch (e) { toast(e.message, 5000); $("#make").disabled = false; }
+  $("#make").textContent = "Make my reel";
+}
+
+/* ---------- progress ---------- */
+const STEPS = [["reference", "Get the reference"], ["style", "Learn its style"], ["shots", "Find your best moments"], ["beat", "Cut to the beat"], ["render", "Render"]];
+function jobScreen(trip) {
+  S.trip = trip; show("job"); $("#jobErr").textContent = ""; $("#jobDock").style.display = "none";
+  const tick = async () => {
+    let j; try { j = await api(`/api/job?trip=${enc(trip)}`); } catch (e) { return; }
+    $("#jobTitle").textContent = j.title || "Making your reel";
+    const cur = STEPS.findIndex(s => s[0] === j.step), fin = j.state === "done";
+    $("#jobSteps").innerHTML = STEPS.map(([k, label], i) => {
+      const state = fin || i < cur ? "done" : i === cur && j.state !== "error" ? "run" : "todo";
+      const icon = state === "done" ? `<div class="num done"><svg viewBox="0 0 24 24" style="width:16px"><path d="M5 12l5 5L20 7"/></svg></div>`
+        : state === "run" ? `<div class="spin"></div>` : `<div class="num">${i + 1}</div>`;
+      return `<div class="step">${icon}<div><div style="font-weight:600">${label}</div>${state === "run" ? `<div class="files" style="margin:0">${esc(j.msg || "")}</div>` : ""}</div></div>`;
+    }).join("");
+    if (fin) { clearInterval(S.poll); go("#edit/" + trip); }
+    if (j.state === "error") { clearInterval(S.poll); $("#jobErr").textContent = j.msg; $("#jobNote").textContent = ""; $("#jobDock").style.display = "block"; }
+  };
+  tick(); S.poll = setInterval(tick, 2000);
+}
+
+/* ---------- timeline editor ---------- */
+const thumbUrl = (trip, file, t) => `/thumb?trip=${enc(trip)}&file=${enc(file)}&t=${(Math.round(t * 4) / 4).toFixed(2)}`;
+const proxyUrl = c => `/proxy?trip=${enc(S.trip)}&file=${enc(c.file)}&t=${c.src_in.toFixed(3)}&dur=${c.dur.toFixed(3)}&hero=${c.hero ? 1 : 0}`;
+async function editScreen(trip) {
+  S.trip = trip; show("edit");
+  try { const j = await api(`/api/timeline?trip=${enc(trip)}`); S.tl = j.timeline; S.shots = j.shots; S.hasVideo = j.has_preview; }
+  catch (e) { return toast(e.message); }
+  S.sel = 0; S.hist = []; $("#edTitle").textContent = S.tl.name || trip;
+  drawStrip(); select(0, false);
+  if (S.hasVideo) { $("#vid").src = `/preview?trip=${enc(trip)}&v=${Date.now()}`; }
+}
+function total() { return S.tl.clips.reduce((a, c) => a + c.dur, 0); }
+function drawStrip() {
+  const pxs = 110;
+  $("#strip").innerHTML = S.tl.clips.map((c, i) => `<div class="clip${i === S.sel ? " sel" : ""}" data-i="${i}" style="width:${Math.max(38, c.dur * pxs)}px;background-image:url('${thumbUrl(S.trip, c.file, c.src_in + c.dur / 2)}')"><span>${c.dur.toFixed(1)}s</span></div>`).join("");
+  $("#edInfo").textContent = `${S.tl.clips.length} clips · ${total().toFixed(1)} s`;
+  $("#undo").disabled = !S.hist.length;
+}
+$("#strip").onclick = e => { const c = e.target.closest(".clip"); if (c) select(+c.dataset.i); };
+function select(i, play = true) {
+  S.sel = Math.max(0, Math.min(i, S.tl.clips.length - 1));
+  document.querySelectorAll(".clip").forEach((el, k) => el.classList.toggle("sel", k === S.sel));
+  const c = S.tl.clips[S.sel];
+  const lo = c.shot_start ?? 0, hi = Math.max(lo, (c.shot_end ?? c.src_in + c.dur) - c.dur);
+  $("#inR").min = lo; $("#inR").max = hi; $("#inR").value = c.src_in; $("#inR").disabled = hi - lo < 0.05;
+  $("#inLbl").textContent = `${c.src_in.toFixed(1)} s`;
+  $("#tLeft").disabled = S.sel === 0; $("#tRight").disabled = S.sel === S.tl.clips.length - 1;
+  document.querySelector(`.clip[data-i="${S.sel}"]`)?.scrollIntoView({inline: "center", block: "nearest", behavior: "smooth"});
+  if (play) { S.playingAll = false; const v = $("#vid"); v.src = proxyUrl(c); v.loop = true; v.play().catch(() => {}); }
+}
+function snap() { S.hist.push(JSON.stringify(S.tl.clips)); if (S.hist.length > 50) S.hist.shift(); S.dirty = true; }
+function undo() { if (!S.hist.length) return; S.tl.clips = JSON.parse(S.hist.pop()); drawStrip(); select(Math.min(S.sel, S.tl.clips.length - 1)); }
+function move(d) { const j = S.sel + d; if (j < 0 || j >= S.tl.clips.length) return; snap(); const a = S.tl.clips; [a[S.sel], a[j]] = [a[j], a[S.sel]]; drawStrip(); select(j); }
+function del() { if (S.tl.clips.length < 2) return toast("A reel needs at least one clip"); snap(); S.tl.clips.splice(S.sel, 1); drawStrip(); select(Math.min(S.sel, S.tl.clips.length - 1)); }
+let slideSnap = false;
+function slide(v) { if (!slideSnap) { snap(); slideSnap = true; } const c = S.tl.clips[S.sel]; c.src_in = +(+v).toFixed(3); $("#inLbl").textContent = `${c.src_in.toFixed(1)} s`; }
+function commitSlide() { slideSnap = false; drawStrip(); select(S.sel); }
+function openSwap() {
+  const c = S.tl.clips[S.sel];
+  const fit = S.shots.filter(s => s.end - s.start >= c.dur - 0.01);
+  $("#pool").innerHTML = fit.slice(0, 120).map((s, i) => `<button data-i="${i}" style="background-image:url('${thumbUrl(S.trip, s.file, (s.start + s.end) / 2)}')"><span>${(s.end - s.start).toFixed(1)}s</span></button>`).join("") || `<p class="empty">No other shots are long enough.</p>`;
+  $("#pool").onclick = e => { const b = e.target.closest("button"); if (!b) return; const s = fit[+b.dataset.i]; snap();
+    Object.assign(c, {file: s.file, shot_start: s.start, shot_end: s.end, src_in: +((s.start + s.end) / 2 - c.dur / 2).toFixed(3), src_fps: s.src_fps, w: s.w, h: s.h, score: s.score});
+    closeSwap(); drawStrip(); select(S.sel); };
+  $("#swap").classList.add("on");
+}
+function closeSwap() { $("#swap").classList.remove("on"); }
+function playAll() {                       // rough preview: each clip in order, with the song
+  S.playingAll = true; let i = 0; const v = $("#vid"); v.loop = false;
+  const next = () => { if (!S.playingAll || i >= S.tl.clips.length) { S.playingAll = false; if (S.music) S.music.pause(); return; }
+    select(i, false); v.src = proxyUrl(S.tl.clips[i]); v.play().catch(() => {}); i++; };
+  v.onended = () => S.playingAll && next();
+  S.music = S.music || new Audio(); S.music.src = `/music?trip=${enc(S.trip)}`; S.music.currentTime = 0; S.music.play().catch(() => {});
+  next();
+}
+function leaveEdit() { if (S.dirty && !confirm("Leave without saving your changes?")) return; S.dirty = false; S.playingAll = false; S.music?.pause(); go("#home"); }
+async function finish() {
+  S.playingAll = false; S.music?.pause();
+  try {
+    $("#done").disabled = true;
+    if (S.dirty) { await api(`/api/save?trip=${enc(S.trip)}`, S.tl); S.dirty = false; await api(`/api/render?trip=${enc(S.trip)}`, {}); S.rendering = true; }
+    else if (!S.hasVideo) { await api(`/api/render?trip=${enc(S.trip)}`, {}); S.rendering = true; }
+    go("#done/" + S.trip);
+  } catch (e) { toast(e.message, 5000); }
+  $("#done").disabled = false;
+}
+
+/* ---------- result ---------- */
+function doneScreen(trip) {
+  S.trip = trip; show("done");
+  const v = $("#final"), box = $("#renderBox");
+  const load = () => { v.src = `/preview?trip=${enc(trip)}&v=${Date.now()}`; $("#saveBtn").disabled = false; };
+  const tick = async () => {
+    let r; try { r = await api("/api/status"); } catch (e) { return; }
+    if (r.state === "running" && r.trip === trip) { box.style.display = "block"; $("#renderMsg").textContent = "Rendering your edit..."; $("#saveBtn").disabled = true; return; }
+    clearInterval(S.poll); box.style.display = "none";
+    if (r.state === "error" && r.trip === trip) return toast(r.msg, 6000);
+    load();
+  };
+  tick(); S.poll = setInterval(tick, 1500);
+}
+function saveToPhone() {
+  const url = `${location.origin}/download?trip=${enc(S.trip)}`;
+  if (app && app.save) { app.save(url, `ReelLab_${S.trip}.mp4`); toast("Saving to your gallery..."); return; }
+  const a = document.createElement("a"); a.href = url; a.download = `ReelLab_${S.trip}.mp4`; document.body.appendChild(a); a.click(); a.remove();
+}
+
+/* start */
+(async () => {
+  try { const h = await (await fetch("/api/hello")).json(); if (!h.paired) return go("#pair"); } catch (e) {}
+  route();
+})();
+</script>
+</body>
+</html>

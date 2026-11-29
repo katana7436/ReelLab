@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ReelLab</title>
+<style>
+:root{--bg:#0b0b0c;--card:#16161a;--line:#26262c;--tx:#f2f2f2;--mut:#8d8d96;--acc:#ffd60a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif;padding:max(28px,env(safe-area-inset-top)) 20px 32px}
+h1{font-size:30px;letter-spacing:-.5px}
+.sub{color:var(--mut);margin:6px 0 24px}
+.pc{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:10px;width:100%;color:var(--tx);font:inherit;text-align:left}
+.pc b{display:block}.pc small{color:var(--mut)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--acc);flex:none}
+.spin{width:18px;height:18px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:r 0.8s linear infinite;flex:none}
+@keyframes r{to{transform:rotate(360deg)}}
+.row{display:flex;gap:8px;margin-top:8px}
+input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:14px;color:var(--tx);font:inherit;padding:14px}
+button.go{background:var(--acc);color:#000;border:0;border-radius:14px;font:600 16px system-ui;padding:0 20px}
+.lbl{color:var(--mut);font-size:13px;text-transform:uppercase;letter-spacing:.08em;margin:26px 0 4px}
+.err{color:#ff6b6b;min-height:22px;margin-top:10px}
+ol{color:var(--mut);padding-left:20px;margin-top:28px;font-size:14px}ol li{margin:4px 0}
+code{color:var(--tx)}
+</style></head><body>
+<h1>Find your computer</h1>
+<p class="sub">ReelLab edits on your PC. Start it there, keep both on the same Wi-Fi.</p>
+<div id="list"><div class="pc"><div class="spin"></div><div><b>Searching the Wi-Fi...</b><small>This takes a few seconds</small></div></div></div>
+<div class="lbl">Or type the address</div>
+<div class="row"><input id="addr" inputmode="url" placeholder="192.168.1.20:8770" autocomplete="off"><button class="go" onclick="manual()">Connect</button></div>
+<p class="err" id="err"></p>
+<ol>
+  <li>On the computer, double-click <code>START_PHONE.bat</code> (Mac: <code>START_PHONE.command</code>).</li>
+  <li>It shows an address and a 6-digit PIN.</li>
+  <li>If Windows asks about the firewall, allow <b>Private networks</b>.</li>
+</ol>
+<script>
+const A = window.ReelLabApp;
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+window.onFound = list => {
+  const el = document.getElementById("list");
+  if (!list.length) { el.innerHTML = `<button class="pc" onclick="scan()"><div class="dot" style="background:var(--mut)"></div><div><b>No computer found</b><small>Tap to search again, or type the address below</small></div></button>`; return; }
+  el.innerHTML = list.map(p => `<button class="pc" onclick="A.connect('${esc(p.url)}')"><div class="dot"></div><div><b>${esc(p.name)}</b><small>${esc(p.url.replace(/^http:\/\//,""))}</small></div></button>`).join("");
+};
+window.onError = m => { document.getElementById("err").textContent = m; };
+function scan(){ document.getElementById("list").innerHTML = `<div class="pc"><div class="spin"></div><div><b>Searching the Wi-Fi...</b><small>This takes a few seconds</small></div></div>`; A.discover(); }
+function manual(){ const v = document.getElementById("addr").value.trim(); if (!v) return; document.getElementById("err").textContent = ""; A.connect(v); }
+document.getElementById("addr").value = A.lastAddress() || "";
+document.getElementById("addr").addEventListener("keydown", e => { if (e.key === "Enter") manual(); });
+scan();
+</script>
+</body></html>

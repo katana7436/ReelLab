@@ -1,0 +1,76 @@
+name: android app
+# Builds the phone app (APK) and tests it on an Android emulator against a real companion.py.
+# Pushing a tag like v1.1.0 also attaches ReelLab.apk to that GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.10.2" }
+      - name: Signing key (optional secret, keeps the same signature so updates install over old versions)
+        env:
+          KS: ${{ secrets.REELLAB_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/reellab.p12"; echo "REELLAB_KEYSTORE=$RUNNER_TEMP/reellab.p12" >> $GITHUB_ENV; fi
+      - name: Build APK
+        working-directory: android
+        env:
+          REELLAB_KEYSTORE_PASSWORD: ${{ secrets.REELLAB_KEYSTORE_PASSWORD }}
+        run: gradle --no-daemon assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../ReelLab.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: ReelLab-apk, path: ReelLab.apk }
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with: { files: ReelLab.apk }
+
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.10.2" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Start the PC companion (stdlib only; ffmpeg from apt)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -p tools && echo '{"pin": "246810", "tokens": []}' > tools/companion.json
+          nohup python companion.py > companion.log 2>&1 &
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8770/api/hello && break; sleep 1; done
+      - name: Emulator end-to-end test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: cd android && gradle --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.pin=246810
+      - name: Companion log
+        if: always()
+        run: cat companion.log || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: emulator-test-report, path: android/app/build/reports/androidTests }

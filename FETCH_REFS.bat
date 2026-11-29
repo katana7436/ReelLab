@@ -1,15 +1,7 @@
 @echo off
-REM Downloads every link in reference\<trip>\links.txt into that trip's folder, then analyses its style.
-REM Make a new trip by creating reference\<trip>\links.txt
+REM Downloads the reference reels in reference\<project>\links.txt and analyses their style.
+REM No links yet? It asks you for one.
 cd /d "%~dp0"
-set PY="%~dp0.venv\Scripts\python.exe"
-for /d %%T in (reference\*) do (
-  if exist "%%T\links.txt" (
-    echo.
-    echo ===== %%~nxT =====
-    %PY% -m yt_dlp -a "%%T\links.txt" -P "%%T" -o "%%(uploader)s_%%(id)s.%%(ext)s" -f "bv*[height<=1920]+ba/b" --merge-output-format mp4 --no-playlist --download-archive "%%T\_downloaded.txt" --cookies-from-browser firefox
-    if errorlevel 1 %PY% -m yt_dlp -a "%%T\links.txt" -P "%%T" -o "%%(uploader)s_%%(id)s.%%(ext)s" -f "bv*[height<=1920]+ba/b" --merge-output-format mp4 --no-playlist --download-archive "%%T\_downloaded.txt"
-    %PY% analyze_style.py --trip %%~nxT
-  )
-)
+if not exist ".venv\Scripts\python.exe" (echo ReelLab is not installed yet - double-click INSTALL.bat first. & pause & exit /b 1)
+"%~dp0.venv\Scripts\python.exe" fetch_refs.py %*
 pause

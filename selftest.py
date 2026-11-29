@@ -6,10 +6,10 @@ selftest.py - checks that ReelLab works on this computer (Windows, macOS or Linu
 Makes a few synthetic test clips and a beat track in a temporary folder, then runs the
 real pipeline on them: autocut (shot detection, beat sync, render), analyze_style +
 autocut --style (colour match LUT), import_video, the timeline editor's web server,
-and the captions engine import. Your own raw/, music/ and output/ folders are not touched.
+the phone companion (pair, upload, make a reel, download) and the captions engine import. Your own raw/, music/ and output/ folders are not touched.
 Prints PASS/FAIL per step; exit code 0 only if everything passed.
 """
-import json, os, shutil, socket, subprocess, sys, tempfile, time, traceback, urllib.request
+import json, os, shutil, socket, subprocess, sys, tempfile, time, traceback, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 from reellab_paths import ROOT, INSTALL_HINT   # puts the bundled ffmpeg on PATH
@@ -66,6 +66,7 @@ def main():
         style(env, out, home)
         importer(env, out, home)
         editor(env, home)
+        companion(env, home)
         captions()
     finally:
         shutil.rmtree(home, ignore_errors=True)
@@ -164,6 +165,92 @@ def editor(env, home):
         if img[:2] != b"\xff\xd8" or b"<html" not in page.lower():
             raise RuntimeError("thumbnail or page broken")
         return f"page + API + thumbnail OK on port {port}"
+    finally:
+        p.terminate()
+        try:
+            p.wait(10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@step("phone companion")
+def companion(env, home):
+    """What the phone app does: pair with the PIN, upload clips + song, make a reel, download it."""
+    port = free_port()
+    p = subprocess.Popen([PY, "companion.py", "--local", "--port", str(port)], cwd=ROOT, env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    base = f"http://127.0.0.1:{port}"
+
+    def call(path, data=None, cookie=None, ctype="application/json"):
+        r = urllib.request.Request(base + path, data=data, method="POST" if data is not None else "GET")
+        if cookie:
+            r.add_header("Cookie", cookie)
+        if data is not None:
+            r.add_header("Content-Type", ctype)
+        try:
+            with urllib.request.urlopen(r, timeout=60) as resp:
+                return resp.status, resp.headers, resp.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+    try:
+        for _ in range(60):
+            try:
+                st, _, body = call("/api/hello")
+                break
+            except OSError:
+                if p.poll() is not None:
+                    raise RuntimeError("companion stopped: " + p.stdout.read()[-400:])
+                time.sleep(0.5)
+        else:
+            raise RuntimeError("companion did not start")
+        if json.loads(body).get("app") != "ReelLab":
+            raise RuntimeError("hello: " + body[:200].decode())
+        if call("/api/reels")[0] != 401:
+            raise RuntimeError("API answered without pairing")
+        if call("/api/pair", b'{"pin": "000000x"}')[0] != 403:
+            raise RuntimeError("wrong PIN accepted")
+        pin = json.loads((home / "tools" / "companion.json").read_text())["pin"]
+        st, hd, body = call("/api/pair", json.dumps({"pin": pin}).encode())
+        if st != 200 or "rl=" not in (hd.get("Set-Cookie") or ""):
+            raise RuntimeError(f"pairing failed: {st} {body[:200]}")
+        ck = hd["Set-Cookie"].split(";")[0]
+        clips = sorted((home / "raw" / "test").glob("*.mp4"))
+        for c in clips:
+            st, _, body = call(f"/api/upload?trip=phone&kind=clip&name={urllib.parse.quote(c.name)}",
+                               c.read_bytes(), ck, "application/octet-stream")
+            if st != 200:
+                raise RuntimeError(f"upload {c.name}: {st} {body[:200]}")
+        st, _, body = call(f"/api/upload?trip=phone&kind=clip&name={clips[0].name}", clips[0].read_bytes(), ck,
+                           "application/octet-stream")       # same clip again: answered without a dropped connection
+        if st != 200 or not json.loads(body).get("skipped"):
+            raise RuntimeError(f"re-upload: {st} {body[:200]}")
+        song = home / "music" / "beat.wav"
+        call(f"/api/upload?trip=phone&kind=song&name=beat.wav", song.read_bytes(), ck, "application/octet-stream")
+        st, _, body = call("/api/make?trip=phone", json.dumps({"link": "", "length": 6}).encode(), ck)
+        if st != 200:
+            raise RuntimeError(f"make: {st} {body[:200]}")
+        job = {}
+        for _ in range(600):
+            job = json.loads(call("/api/job?trip=phone", cookie=ck)[2])
+            if job.get("state") in ("done", "error"):
+                break
+            time.sleep(1)
+        if job.get("state") != "done":
+            raise RuntimeError(f"reel not made: {job.get('msg')}")
+        st, hd, body = call("/download?trip=phone", cookie=ck)
+        if st != 200 or body[4:8] != b"ftyp":
+            raise RuntimeError(f"download: {st}")
+        page = call("/", cookie=ck)[2]
+        if b"ReelLab" not in page:
+            raise RuntimeError("phone page missing")
+        return f"pair + upload + reel ({len(body) // 1024} KB) + download OK"
     finally:
         p.terminate()
         try:

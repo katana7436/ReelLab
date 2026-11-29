@@ -16,12 +16,30 @@ $Venv  = Join-Path $Root ".venv"
 New-Item -ItemType Directory -Force $Tools, $Dl | Out-Null
 Start-Transcript -Path (Join-Path $Tools "install_log.txt") -Force | Out-Null
 function Step($m) { Write-Host "`n=== $m" -ForegroundColor Cyan }
-function Get-File($url, $out) { if (-not (Test-Path $out)) { Write-Host "  downloading $url"; Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing } }
+# Downloads to a .part file first (an interrupted download is never mistaken for a finished one),
+# tries each mirror in turn and gives up on a mirror that crawls. curl.exe ships with Windows 10/11.
+function Get-File([string[]]$urls, $out) {
+    if (Test-Path $out) { return }
+    $part = "$out.part"
+    foreach ($url in $urls) {
+        Write-Host "  downloading $url"
+        if (Test-Path $part) { Remove-Item $part -Force }
+        if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
+            & curl.exe -L --fail --retry 3 --retry-delay 2 --connect-timeout 20 --speed-limit 30000 --speed-time 45 -# -o $part $url
+            $ok = ($LASTEXITCODE -eq 0)
+        } else {
+            try { Invoke-WebRequest -Uri $url -OutFile $part -UseBasicParsing; $ok = $true } catch { $ok = $false }
+        }
+        if ($ok -and (Test-Path $part) -and (Get-Item $part).Length -gt 1MB) { Move-Item $part $out -Force; return }
+        Write-Host "  that mirror failed or was too slow - trying the next one" -ForegroundColor Yellow
+    }
+    throw "could not download $(Split-Path $out -Leaf) - check the internet connection and run INSTALL.bat again"
+}
 $code = 1
 try {
     Step "1/4 Python 3.12 (portable)"
     if (-not (Test-Path "$PyDir\python.exe")) {
-        Get-File "https://www.nuget.org/api/v2/package/python/3.12.10" "$Dl\python-3.12.10.zip"
+        Get-File @("https://www.nuget.org/api/v2/package/python/3.12.10") "$Dl\python-3.12.10.zip"
         $tmp = "$Tools\_pytmp"; if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
         New-Item -ItemType Directory -Force $tmp | Out-Null
         tar -xf "$Dl\python-3.12.10.zip" -C $tmp
@@ -31,7 +49,8 @@ try {
 
     Step "2/4 FFmpeg"
     if (-not (Test-Path "$FfDir\bin\ffmpeg.exe")) {
-        Get-File "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" "$Dl\ffmpeg.zip"
+        Get-File @("https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
+                   "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip") "$Dl\ffmpeg.zip"
         $tmp = "$Tools\_fftmp"; if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
         New-Item -ItemType Directory -Force $tmp | Out-Null
         tar -xf "$Dl\ffmpeg.zip" -C $tmp

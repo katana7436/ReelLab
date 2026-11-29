@@ -41,11 +41,15 @@ You only do this once. After that the `.command` files (MAKE_REEL, START_EDITOR,
 In the steps below, Windows files end in `.bat` and Mac files end in `.command`.
 1. Copy your clips into `raw/<trip>/` (e.g. `raw/goa/`). Splitting them into `horizontal/` / `vertical/` subfolders is optional.
 2. Put one song in `music/` (or `music/<trip>/` for a song per trip).
-3. Optional: put links to reels whose style you want to copy in `reference/<trip>/links.txt`, one per line, then run **FETCH_REFS**.
+3. Optional: double-click **FETCH_REFS** and paste the link of a reel whose style you want to copy (or put several links in `reference/<trip>/links.txt`, one per line). It downloads and analyses them.
 4. Double-click **MAKE_REEL** and type the trip name. Your reel appears in `output/<trip>/reel_preview.mp4`.
 5. Double-click **START_EDITOR** to watch, fix and re-render the reel in your browser, then post it.
 
 Use your own footage and music you're allowed to use. Reference reels are only analysed for style: never repost other people's videos or audio.
+
+**Reference won't download?** Instagram often blocks downloads from computers that aren't logged in. FETCH_REFS then
+retries with the Instagram login of Firefox, Edge or Chrome on this computer, so log in to Instagram in one of them and
+run it again. If it still fails, save the reel on your phone and copy the video file into `reference/<trip>/` yourself.
 
 **Something wrong?** Run the self-test: `.venv\Scripts\python.exe selftest.py` (Windows) or `.venv/bin/python selftest.py` (Mac), and open an issue with its output.
 
@@ -58,6 +62,20 @@ Use your own footage and music you're allowed to use. Reference reels are only a
 | `output\<trip>\` | everything generated |
 
 Trip names must match between `raw\` and `reference\` (e.g. `himachal`, `kerala`).
+
+## Phone app (Android)
+Make reels from your phone; the editing runs on your computer over your home Wi-Fi.
+1. On the computer: double-click **START_PHONE** (`.bat` / `.command`). It shows a 6-digit PIN. Keep the window open.
+   The first time, Windows asks whether Python may use the network: choose **Private networks**.
+2. On the phone: install **[ReelLab.apk](https://github.com/katana7436/ReelLab/releases/latest/download/ReelLab.apk)**
+   (Android 8+; allow "install unknown apps" for your browser when asked). Open it, tap your computer, type the PIN.
+3. Paste a reel link (or share it from Instagram straight to ReelLab), choose your clips and a song, tap **Make my reel**.
+4. When it's done the timeline opens: move, swap, trim or delete shots, then **Save & render** and **Save to phone**
+   (it lands in Gallery > Movies > ReelLab).
+
+Phone and computer must be on the same Wi-Fi. Not found? Type the address the START_PHONE window shows
+(e.g. `192.168.1.20:8770`). Office / hotel Wi-Fi often blocks devices from seeing each other: use your phone's hotspot instead.
+The app source is in `android/`; GitHub Actions builds it and tests it on an emulator (`.github/workflows/android.yml`).
 
 ## Make a reel
 The commands below are for Windows. On a Mac use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
