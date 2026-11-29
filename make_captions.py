@@ -7,7 +7,7 @@ make_captions.py - speech to subtitles with faster-whisper (runs on CPU).
 
 Models: tiny / base / small (default, good on a laptop) / medium (better Hindi, slow).
 """
-import reellab_paths  # noqa: F401  puts the bundled ffmpeg on PATH
+from reellab_paths import load_audio_16k  # also puts the bundled ffmpeg on PATH
 import argparse, subprocess
 from pathlib import Path
 from faster_whisper import WhisperModel
@@ -29,7 +29,7 @@ def main():
 
     v = Path(a.video)
     model = WhisperModel(a.model, device="cpu", compute_type="int8")
-    segs, info = model.transcribe(str(v), language=a.lang, vad_filter=True, word_timestamps=True)
+    segs, info = model.transcribe(load_audio_16k(v), language=a.lang, vad_filter=True, word_timestamps=True)
     print(f"language: {info.language}")
     chunks = []
     for s in segs:

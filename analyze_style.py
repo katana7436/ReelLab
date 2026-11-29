@@ -91,8 +91,15 @@ def transcribe(path):
         from faster_whisper import WhisperModel
     except ImportError:
         return None
+    from reellab_paths import load_audio_16k
+    try:
+        audio = load_audio_16k(path)
+    except subprocess.CalledProcessError:   # no audio track
+        return None
+    if audio.size < 16000:
+        return None
     model = WhisperModel("small", device="cpu", compute_type="int8")
-    segs, info = model.transcribe(str(path), vad_filter=True)
+    segs, info = model.transcribe(audio, vad_filter=True)
     text = [dict(start=round(s.start, 2), end=round(s.end, 2), text=s.text.strip()) for s in segs]
     return dict(language=info.language, segments=text) if text else None
 
@@ -184,7 +191,8 @@ def main():
           f"(fast {p['fast_shot']}s, hero {p['slow_shot']}s) | {p['cuts_per_sec']} cuts/s")
     print(f"cuts on beat: {style['music']['cuts_on_beat']} | intro faster: {style['intro_faster']}")
     print(f"look: bright {l['brightness']} contrast {l['contrast']} sat {l['saturation']} warmth {l['warmth']}")
-    print("saved reference\\_analysis\\style.json  ->  python autocut.py --style")
+    trip = f" --trip {a.trip}" if a.trip else ""
+    print(f"saved {(OUT / 'style.json').relative_to(DATA)}  ->  python autocut.py{trip} --style")
 
 
 if __name__ == "__main__":
