@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 from reellab_paths import ROOT, DATA, INSTALL_HINT   # also puts the bundled ffmpeg on PATH
+import fx
 UI = ROOT / "editor" / "index.html"
 OUT = DATA / "output"
 FFMPEG_SLOTS = threading.Semaphore(3)      # max parallel ffmpeg jobs (4K HEVC decode is heavy)
@@ -102,18 +103,18 @@ def thumb(d, f, t, size):
         "-vf", vf, "-q:v", "5", str(o)])
 
 
-def proxy(d, f, t, dur, hero, lut, size):
-    """Low-res clip of exactly what the reel will show (same crop, LUT, hero boost)."""
-    t, dur = max(0.0, float(t)), max(0.05, float(dur))
-    vf = fill_crop(*small(size, 640)) + ",fps=30"
-    if lut and Path(lut).exists():
-        vf += f",lut3d='{ff_filter_path(lut)}'"
-    if hero:
-        vf += ",eq=saturation=1.08:contrast=1.04"
-    return cached_ffmpeg(d / "_editor_cache" / "proxies", f"{f}|{t:.3f}|{dur:.3f}|{vf}", ".mp4", lambda o: [
-        "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", f, "-t", f"{dur:.3f}", "-an",
-        "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-g", "15",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(o)])
+def proxy(d, f, clip, lut, size, grade=True):
+    """Low-res clip of exactly what the reel will show: crop, speed, LUT, hero boost, effect, flash, text.
+    (The reel-wide adjustments are previewed live in the browser and baked in by the real render.)"""
+    import fx
+    c = dict(clip, file=f, src_in=max(0.0, float(clip["src_in"])), dur=max(0.05, float(clip["dur"])))
+    w, h = small(size, 640)
+    vf = fx.clip_vf(c, w, h, 30, lut, dict(grade=grade), d / "_editor_cache" / "text")
+    n = max(1, round(c["dur"] * 30))
+    return cached_ffmpeg(d / "_editor_cache" / "proxies", f"{f}|{c['src_in']:.3f}|{n}|{vf}", ".mp4", lambda o: [
+        "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{c['src_in']:.3f}", "-t", f"{fx.src_len(c) + 0.5:.3f}",
+        "-i", f, "-an", "-vf", vf, "-frames:v", str(n), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+        "-g", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(o)])
 
 
 def clean_timeline(tl):
@@ -124,12 +125,25 @@ def clean_timeline(tl):
         if dur <= 0:
             continue
         src_in = max(0.0, float(c["src_in"]))
-        c = dict(c, src_in=round(src_in, 3), dur=dur, rec_in=round(pos, 3), hero=bool(c.get("hero")))
+        c = dict(c, src_in=round(src_in, 3), dur=dur, rec_in=round(pos, 3), hero=bool(c.get("hero")),
+                 fx=c.get("fx") if c.get("fx") in fx.EFFECTS else "", flash=bool(c.get("flash")),
+                 speed=fx.speed_of(c), text=str(c.get("text") or "")[:40])
         clips.append(c)
         pos += dur
     if not clips:
         raise ValueError("timeline is empty")
-    return dict(tl, clips=clips)
+    adj = dict(fx.ADJUST_DEFAULT, **(tl.get("adjust") or {}))
+    adj = dict(grade=bool(adj["grade"]), brightness=clampf(adj["brightness"], -0.3, 0.3),
+               contrast=clampf(adj["contrast"], 0.5, 2), saturation=clampf(adj["saturation"], 0, 2.5),
+               warmth=clampf(adj["warmth"], -1, 1), grain=int(clampf(adj["grain"], 0, 40)), vignette=bool(adj["vignette"]))
+    return dict(tl, clips=clips, adjust=adj)
+
+
+def clampf(v, lo, hi):
+    try:
+        return min(hi, max(lo, float(v)))
+    except (TypeError, ValueError):
+        return lo if lo > 0 else 0.0
 
 
 def save(trip, tl):
@@ -156,7 +170,8 @@ def render_job(trip):
         with AUTOCUT_LOCK:
             autocut.OUTDIR = d                   # render_preview keeps its temp parts here
             autocut.W, autocut.H = frame_size(tl)
-            autocut.render_preview(tl["clips"], tl["music"], tl.get("lut"), d / "reel_preview.mp4")
+            autocut.render_preview(tl["clips"], tl["music"], tl.get("lut"), d / "reel_preview.mp4",
+                                   tl.get("adjust"), tl.get("music_start", 0.0))
         RENDER.update(state="done", msg=f"saved {d / 'reel_preview.mp4'}")
     except Exception as e:
         traceback.print_exc()
@@ -276,8 +291,10 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/proxy":
                 d = trip_dir(q["trip"])
                 tl = load_json(d / "timeline.json", {})
-                return self.send_file(proxy(d, check_file(d, q["file"]), q["t"], q["dur"],
-                                            q.get("hero") == "1", tl.get("lut"), frame_size(tl)), "video/mp4")
+                clip = dict(src_in=q["t"], dur=q["dur"], hero=q.get("hero") == "1", fx=q.get("fx", ""),
+                            flash=q.get("flash") == "1", speed=q.get("speed", 1), text=q.get("text", ""))
+                return self.send_file(proxy(d, check_file(d, q["file"]), clip, tl.get("lut"), frame_size(tl),
+                                            q.get("grade", "1") == "1"), "video/mp4")
             if u.path == "/music":
                 d = trip_dir(q["trip"])
                 return self.send_file(Path(load_json(d / "timeline.json")["music"]))

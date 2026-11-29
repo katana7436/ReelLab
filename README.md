@@ -70,8 +70,14 @@ Make reels from your phone; the editing runs on your computer over your home Wi-
 2. On the phone: install **[ReelLab.apk](https://github.com/katana7436/ReelLab/releases/latest/download/ReelLab.apk)**
    (Android 8+; allow "install unknown apps" for your browser when asked). Open it, tap your computer, type the PIN.
 3. Paste a reel link (or share it from Instagram straight to ReelLab), choose your clips and a song, tap **Make my reel**.
-4. When it's done the timeline opens: move, swap, trim or delete shots, then **Save & render** and **Save to phone**
+4. When it's done the timeline opens: move, swap, trim or delete shots, change each shot's effect (slow zoom, punch in,
+   shake, RGB split, black & white, negative), add a flash on the cut, slow motion or text, and adjust the whole reel's look
+   (grade, brightness, contrast, saturation, warmth, grain, vignette). Then **Save & render** and **Save to phone**
    (it lands in Gallery > Movies > ReelLab).
+
+**Reference music:** with a reference link the reel is cut to that reel's own soundtrack (switch it off to use your song).
+That version is for checking the edit. To post, use **Save without sound**, then in Instagram open the reference reel,
+tap its audio > **Use audio** and add your video. Uploading someone else's song can get the reel muted or removed.
 
 Phone and computer must be on the same Wi-Fi. Not found? Type the address the START_PHONE window shows
 (e.g. `192.168.1.20:8770`). Office / hotel Wi-Fi often blocks devices from seeing each other: use your phone's hotspot instead.

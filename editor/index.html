@@ -32,6 +32,7 @@ main{display:grid;grid-template-columns:auto 1fr;min-height:0}
 .screen{position:relative;height:calc(100% - 44px);aspect-ratio:9/16;background:#000;border-radius:6px;overflow:hidden;flex:none}
 .screen video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
 .screen video.show{opacity:1}
+.screen.vig::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;box-shadow:inset 0 0 90px 30px rgba(0,0,0,.75)}
 .screen .wait{position:absolute;inset:0;display:none;align-items:center;justify-content:center;color:var(--dim);font-size:12px;text-align:center;padding:20px}
 .screen.loading .wait{display:flex}
 .transport{display:flex;align-items:center;gap:8px}
@@ -169,18 +170,23 @@ async function api(path, body) {
   return j;
 }
 const thumbUrl = (file, t) => `/thumb?trip=${enc(S.trip)}&file=${enc(file)}&t=${(Math.round(t * 4) / 4).toFixed(2)}`;
-const proxyUrl = c => `/proxy?trip=${enc(S.trip)}&file=${enc(c.file)}&t=${c.src_in.toFixed(3)}&dur=${c.dur.toFixed(3)}&hero=${c.hero ? 1 : 0}`;
+const proxyUrl = c => `/proxy?trip=${enc(S.trip)}&file=${enc(c.file)}&t=${c.src_in.toFixed(3)}&dur=${c.dur.toFixed(3)}&hero=${c.hero ? 1 : 0}`
+  + `&fx=${enc(c.fx || "")}&flash=${c.flash ? 1 : 0}&speed=${c.speed || 1}&text=${enc(c.text || "")}&grade=${adjust().grade ? 1 : 0}`;
+const EFFECTS = [["", "None"], ["zoom", "Slow zoom"], ["punch", "Punch in"], ["shake", "Shake"], ["rgb", "RGB split"], ["bw", "Black & white"], ["negative", "Negative"]];
+const ADJ0 = {grade: true, brightness: 0, contrast: 1, saturation: 1, warmth: 0, grain: 0, vignette: false};
+const adjust = () => (S.tl && (S.tl.adjust = Object.assign({}, ADJ0, S.tl.adjust || {}))) || ADJ0;
+const useLen = c => c.dur * (+c.speed || 1);     // seconds of the shot a clip uses (slow motion uses less)
 
 function relayout() {
   let pos = 0;
   for (const c of clips()) { c.rec_in = Math.round(pos * 1000) / 1000; pos += c.dur; }
 }
-function snapshot() { return JSON.stringify({clips: clips(), sel: S.sel}); }
+function snapshot() { return JSON.stringify({clips: clips(), sel: S.sel, adjust: adjust()}); }
 function pushUndo() {
   S.undo.push(snapshot()); if (S.undo.length > 200) S.undo.shift();
   S.redo = [];
 }
-function restore(snap) { const o = JSON.parse(snap); S.tl.clips = o.clips; S.sel = clamp(o.sel, 0, o.clips.length - 1); }
+function restore(snap) { const o = JSON.parse(snap); S.tl.clips = o.clips; if (o.adjust) S.tl.adjust = o.adjust; S.sel = clamp(o.sel, 0, o.clips.length - 1); }
 function changed(opts = {}) {
   relayout();
   S.dirty = true;
@@ -197,7 +203,7 @@ function edit(fn, opts) {         // every timeline change goes through here
   if ($("status").className === "err") status("");
   changed(opts); return true;
 }
-function fitIn(c) { c.src_in = clamp(c.src_in, c.shot_start, Math.max(c.shot_start, c.shot_end - c.dur)); }
+function fitIn(c) { c.src_in = clamp(c.src_in, c.shot_start, Math.max(c.shot_start, c.shot_end - useLen(c))); }
 
 // ---------- loading ----------
 async function init() {
@@ -237,7 +243,7 @@ async function loadTrip(trip) {
   fitScreen();
   relayout(); fitZoom(); drawAll(); syncVideos(false); seek(0);
   $("openprev").disabled = !j.has_preview;
-  status(`${clips().length} clips, ${j.shots.length} usable shots in the pool`);
+  status(`${clips().length} clips, ${j.shots.length} usable shots in the pool`); lookPreview();
   const want = +new URLSearchParams(location.search).get("clip");   // ?clip=3 opens on clip 3
   if (want > 0) select(want - 1);
 }
@@ -255,6 +261,11 @@ function fitScreen() {
 
 // ---------- video pool + playback ----------
 let syncTimer = null;
+function lookPreview() {     // rough live preview of the reel-wide look; the render bakes it in exactly
+  const a = adjust(), sc = document.getElementById("screen");
+  sc.style.filter = `brightness(${1 + a.brightness * 1.6}) contrast(${a.contrast}) saturate(${a.saturation}) sepia(${Math.max(0, a.warmth) * 0.35}) hue-rotate(${Math.min(0, a.warmth) * 18}deg)`;
+  sc.classList.toggle("vig", !!a.vignette);
+}
 function syncVideos(debounce = true) {
   clearTimeout(syncTimer);
   const run = () => {
@@ -401,9 +412,9 @@ function drawSide() {
       <span>Starts at <b>${fmt(c.rec_in)}s</b></span><span>Score <b>${c.score != null ? Math.round(c.score * 100) : "-"}</b></span></div>
     <h2>Which part of the shot to use</h2>
     <div class="strip" id="strip">${frames}
-      <div class="win" style="left:${(c.src_in - c.shot_start) / L * 100}%;width:${Math.min(100, c.dur / L * 100)}%"></div>
+      <div class="win" style="left:${(c.src_in - c.shot_start) / L * 100}%;width:${Math.min(100, useLen(c) / L * 100)}%"></div>
       <span class="label" style="left:0">${fmt(c.shot_start)}s</span><span class="label" style="right:0">${fmt(c.shot_end)}s</span></div>
-    <input type="range" id="inpt" min="${c.shot_start}" max="${Math.max(c.shot_start, c.shot_end - c.dur)}" step="${FR}" value="${c.src_in}" ${L - c.dur < FR ? "disabled" : ""}>
+    <input type="range" id="inpt" min="${c.shot_start}" max="${Math.max(c.shot_start, c.shot_end - useLen(c))}" step="${FR}" value="${c.src_in}" ${L - useLen(c) < FR ? "disabled" : ""}>
     <div class="row">
       <button data-nudge="-0.25">-0.25s</button><button data-nudge="-${FR}">-1 frame</button>
       <span style="color:var(--dim);min-width:90px;text-align:center">in ${fmt(c.src_in)}s</span>
@@ -416,6 +427,20 @@ function drawSide() {
       <button data-len="${FR}" ${c.src_in + c.dur > c.shot_end - FR / 2 ? "disabled" : ""}>+1 frame</button><button data-len="0.25" ${c.src_in + c.dur > c.shot_end - FR / 2 ? "disabled" : ""}>+0.25s</button>
       ${(S.tl.beats || []).length ? '<span style="color:var(--dim)">changing length moves every later cut off the beat</span>' : ""}
     </div>
+    <h2>Effect on this clip</h2>
+    <div class="row">
+      <select id="fxSel">${EFFECTS.map(([k, l]) => `<option value="${k}" ${(c.fx || "") === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label><input type="checkbox" id="flashCb" ${c.flash ? "checked" : ""}> white flash on the cut</label>
+      <select id="spSel">${[[0.5, "slow motion 0.5x"], [1, "normal speed"], [1.5, "1.5x"], [2, "2x"]].map(([v, l]) => `<option value="${v}" ${(+c.speed || 1) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <input id="txtIn" maxlength="40" placeholder="text on this clip" value="${(c.text || "").replace(/"/g, "&quot;")}" style="flex:1;min-width:140px">
+    </div>
+    <details id="adjBox" ${$("side").dataset.adj === "1" ? "open" : ""}><summary><h2 style="display:inline">Look of the whole reel</h2></summary>
+      <div class="row"><label><input type="checkbox" data-a="grade" ${adjust().grade ? "checked" : ""}> reference colour grade</label>
+        <label><input type="checkbox" data-a="vignette" ${adjust().vignette ? "checked" : ""}> vignette</label></div>
+      ${[["brightness", -0.3, 0.3, 0.01], ["contrast", 0.5, 2, 0.01], ["saturation", 0, 2.5, 0.01], ["warmth", -1, 1, 0.01], ["grain", 0, 40, 1]].map(([k, lo, hi, st]) =>
+        `<div class="row"><span style="min-width:80px">${k}</span><input type="range" data-a="${k}" min="${lo}" max="${hi}" step="${st}" value="${adjust()[k]}" style="flex:1"><span style="min-width:40px">${(+adjust()[k]).toFixed(k === "grain" ? 0 : 2)}</span></div>`).join("")}
+      <div style="color:var(--dim)">The look is baked in when you render; the preview shows it roughly.</div>
+    </details>
     <h2>Clip actions</h2>
     <div class="row">
       <button data-act="hero" class="${c.hero ? "on" : ""}" title="Hero = slightly richer colour, marked HERO in Resolve (H)">${c.hero ? "Hero: on" : "Hero: off"}</button>
@@ -518,6 +543,18 @@ function bindSide() {
   side.querySelectorAll(".cand").forEach(b => b.onclick = () => replaceWith(S.shots[+b.dataset.k]));
   $("fits").onchange = e => { side.dataset.fits = e.target.checked ? "1" : "0"; drawSide(); };
   $("sort").onchange = e => { side.dataset.sort = e.target.value; drawSide(); };
+  $("fxSel").onchange = e => edit(() => { clips()[S.sel].fx = e.target.value; });
+  $("flashCb").onchange = e => edit(() => { clips()[S.sel].flash = e.target.checked; });
+  $("spSel").onchange = e => edit(() => { const c = clips()[S.sel], v = +e.target.value;
+    if (shotLen(c) < c.dur * v - 1e-3) return "This shot is too short to play that fast."; c.speed = v; fitIn(c); });
+  $("txtIn").onchange = e => edit(() => { clips()[S.sel].text = e.target.value.trim(); });
+  $("adjBox").ontoggle = e => { side.dataset.adj = e.target.open ? "1" : "0"; };
+  side.querySelectorAll("[data-a]").forEach(el => {
+    el.onpointerdown = () => pushUndo();
+    el.oninput = () => { const a = adjust(); a[el.dataset.a] = el.type === "checkbox" ? el.checked : +el.value; S.dirty = true;
+      if (el.nextElementSibling) el.nextElementSibling.textContent = (+el.value).toFixed(el.dataset.a === "grain" ? 0 : 2);
+      lookPreview(); updateButtons(); if (el.dataset.a === "grade") syncVideos(true); };
+  });
   const r = $("inpt");
   r.onpointerdown = () => { pushUndo(); gestureOpen = true; };
   r.oninput = () => setIn(+r.value, !gestureOpen && (gestureOpen = true));

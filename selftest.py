@@ -250,7 +250,35 @@ def companion(env, home):
         page = call("/", cookie=ck)[2]
         if b"ReelLab" not in page:
             raise RuntimeError("phone page missing")
-        return f"pair + upload + reel ({len(body) // 1024} KB) + download OK"
+        # timeline edit with every effect, slow motion, flash, text and reel adjustments, then a re-render
+        tl = json.loads(call("/api/timeline?trip=phone", cookie=ck)[2])["timeline"]
+        names = ["zoom", "punch", "shake", "rgb", "bw", "negative", ""]
+        for i, c in enumerate(tl["clips"]):
+            c.update(fx=names[i % len(names)], flash=i % 2 == 1, text="TEST" if i == 0 else "")
+        tl["clips"][-1]["speed"] = 0.5
+        tl["adjust"] = dict(grade=True, brightness=0.05, contrast=1.2, saturation=0.8, warmth=0.5, grain=12, vignette=True)
+        st, _, body = call("/api/save?trip=phone", json.dumps(tl).encode(), ck)
+        if st != 200:
+            raise RuntimeError(f"save: {st} {body[:200]}")
+        q = urllib.parse.urlencode(dict(trip="phone", file=tl["clips"][0]["file"], t=tl["clips"][0]["src_in"],
+                                        dur=tl["clips"][0]["dur"], fx="shake", flash=1, speed=0.5, text="TEST"))
+        st, _, prox = call("/proxy?" + q, cookie=ck)
+        if st != 200 or prox[4:8] != b"ftyp":
+            raise RuntimeError(f"effect preview: {st}")
+        call("/api/render?trip=phone", b"{}", ck)
+        for _ in range(600):
+            r = json.loads(call("/api/status", cookie=ck)[2])
+            if r.get("state") in ("done", "error"):
+                break
+            time.sleep(1)
+        if r.get("state") != "done":
+            raise RuntimeError(f"effects render: {r.get('msg')}")
+        want = round(sum(c["dur"] for c in tl["clips"]) * 30)
+        got = int(sh(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v", "-show_entries",
+                      "stream=nb_read_frames", "-of", "csv=p=0", str(home / "output" / "phone" / "reel_preview.mp4")]).strip())
+        if abs(got - want) > len(tl["clips"]):
+            raise RuntimeError(f"effects render has {got} frames, expected {want}")
+        return f"pair + upload + reel + download + every effect re-render ({got} frames) OK"
     finally:
         p.terminate()
         try:

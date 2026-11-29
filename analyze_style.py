@@ -104,6 +104,37 @@ def transcribe(path):
     return dict(language=info.language, segments=text) if text else None
 
 
+def fx_stats(cap, fps, dur):
+    """Effects the numbers can see: white flashes, black & white share, film grain. ~8 samples a second."""
+    step = max(1, int(round(fps / 8)))
+    luma, sat, noise = [], [], []
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+    i = 0
+    while True:
+        ok = cap.grab()
+        if not ok:
+            break
+        if i % step == 0:
+            ok, fr = cap.retrieve()
+            if ok:
+                sm = cv2.resize(fr, (64, 112), interpolation=cv2.INTER_AREA)
+                g = cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+                luma.append(float(g.mean()))
+                sat.append(float(cv2.cvtColor(sm, cv2.COLOR_BGR2HSV)[:, :, 1].mean()) / 255)
+                noise.append(float(np.abs(g - cv2.GaussianBlur(g, (3, 3), 0)).mean()))
+        i += 1
+    if len(luma) < 5:
+        return dict(flash_per_sec=0, bw_ratio=0, grain=0, energy=None)
+    L = np.array(luma)
+    base = np.array([np.median(L[max(0, k - 4):k + 5]) for k in range(len(L))])
+    flashes = int(np.sum((L - base > 0.22) & (L > 0.6)))
+    grain = float(np.median(noise))
+    return dict(flash_per_sec=round(flashes / max(dur, 1), 3),
+                bw_ratio=round(float(np.mean(np.array(sat) < 0.06)), 3),
+                grain=0 if grain < 0.012 else int(min(30, 600 * grain)),
+                energy=None)
+
+
 def contact_sheet(mids, out):
     if not mids:
         return
@@ -132,10 +163,13 @@ def analyse(path, use_whisper):
         median_by_third=[round(float(np.median(t)), 2) if len(t) else None for t in thirds],
     )
     look, mean, cov, mids = colour_stats(cap, fps, ranges)
+    fx = fx_stats(cap, fps, dur)
+    cps = pacing["cuts_per_sec"]
+    fx["energy"] = "high" if cps >= 1.3 or fx["flash_per_sec"] >= 0.4 else "mid" if cps >= 0.7 else "low"
     cap.release()
     tempo, sync = beat_sync(path, cuts)
     res = dict(file=path.name, width=w, height=h, fps=round(fps, 2),
-               vertical=h > w, pacing=pacing, look=look,
+               vertical=h > w, pacing=pacing, look=look, fx=fx,
                music=dict(tempo=tempo, cuts_on_beat=sync),
                colour=dict(mean=mean, cov=cov))
     if use_whisper:
@@ -164,6 +198,9 @@ def combine(results):
         look={k: med(k, "look") for k in results[0]["look"]},
         music=dict(tempo=med("tempo", "music"), cuts_on_beat=med("cuts_on_beat", "music")),
         has_speech=any(r.get("speech") for r in results),
+        fx=dict(flash_per_sec=med("flash_per_sec", "fx") or 0, bw_ratio=med("bw_ratio", "fx") or 0,
+                grain=int(med("grain", "fx") or 0),
+                energy=max((r["fx"]["energy"] for r in results), key=["low", "mid", "high"].index)),
         vertical=sum(r["vertical"] for r in results) >= n / 2,
         colour=dict(mean=mean.tolist(), cov=cov.tolist()),
     )
@@ -190,6 +227,8 @@ def main():
     print(f"length ~{p['duration']}s | median shot {p['median_shot']}s "
           f"(fast {p['fast_shot']}s, hero {p['slow_shot']}s) | {p['cuts_per_sec']} cuts/s")
     print(f"cuts on beat: {style['music']['cuts_on_beat']} | intro faster: {style['intro_faster']}")
+    fx = style["fx"]
+    print(f"effects: energy {fx['energy']} | flashes/s {fx['flash_per_sec']} | b&w {fx['bw_ratio']} | grain {fx['grain']}")
     print(f"look: bright {l['brightness']} contrast {l['contrast']} sat {l['saturation']} warmth {l['warmth']}")
     trip = f" --trip {a.trip}" if a.trip else ""
     print(f"saved {(OUT / 'style.json').relative_to(DATA)}  ->  python autocut.py{trip} --style")

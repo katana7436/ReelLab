@@ -153,7 +153,7 @@ def update_ytdlp(max_age_days=3):
         stamp.touch()
 
 
-def make_reel(trip, link, length):
+def make_reel(trip, link, length, ref_music=False):
     py = sys.executable
     ref = DATA / "reference" / trip
     try:
@@ -213,13 +213,46 @@ def make_reel(trip, link, length):
                 return None
             progress.n = 0
             cmd = [py, "autocut.py", "--trip", trip] + style
+            song = reference_music(trip) if ref_music else None
+            if ref_music and not song:
+                if not default_song() and not any(p.suffix.lower() in AUDIO_EXT for p in (DATA / "music" / trip).glob("*")):
+                    raise RuntimeError("The reference has no music to use - add a song instead.")
+            if song:
+                cmd += ["--music", str(song)]
             if length:
                 cmd += ["--length", str(float(length))]
             run(cmd, trip, "shots", progress)
+            tlf = DATA / "output" / trip / "timeline.json"
+            if tlf.exists():                      # remember where the music came from (the app shows a warning)
+                tl = json.loads(tlf.read_text(encoding="utf-8"))
+                tl["music_source"] = "reference" if song else "own"
+                tlf.write_text(json.dumps(tl, indent=1), encoding="utf-8")
             write_job(trip, state="done", step="done", msg="Your reel is ready")
     except Exception as e:
         traceback.print_exc()
         write_job(trip, state="error", msg=str(e).strip()[-900:], error=True)
+
+
+def reference_music(trip):
+    """The reference reel's soundtrack as a wav, so the edit is cut on its real beats. None if it has no audio."""
+    ref = DATA / "reference" / trip
+    vids = sorted(p for p in ref.glob("*") if p.suffix.lower() in VIDEO_EXT) if ref.exists() else []
+    if not vids:
+        return None
+    out = DATA / "output" / trip / "reference_music.wav"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(vids[0]), "-vn", "-ac", "2", "-ar", "44100",
+                        str(out)], capture_output=True)
+    return out if r.returncode == 0 and out.exists() and out.stat().st_size > 44100 else None
+
+
+def silent_copy(d):
+    """The reel without sound, for posting with Instagram's 'Use audio'."""
+    src, out = d / "reel_preview.mp4", d / "reel_silent.mp4"
+    if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-an", "-c", "copy",
+                        "-movflags", "+faststart", str(out)], check=True)
+    return out
 
 
 # ---------- HTTP ----------
@@ -255,10 +288,14 @@ class H(editor.H):
                 f = d / "reel_preview.mp4"
                 if not f.exists():
                     raise FileNotFoundError("no video yet")
+                silent = q.get("silent") == "1"
+                if silent:
+                    f = silent_copy(d)
+                name = f'ReelLab_{slug(q.get("trip", ""))}{"_no_sound" if silent else ""}.mp4'
                 self.send_response(200)
                 self.send_header("Content-Type", "video/mp4")
                 self.send_header("Content-Length", str(f.stat().st_size))
-                self.send_header("Content-Disposition", f'attachment; filename="ReelLab_{slug(q.get("trip", ""))}.mp4"')
+                self.send_header("Content-Disposition", f'attachment; filename="{name}"')
                 self.end_headers()
                 with open(f, "rb") as fh:
                     while chunk := fh.read(1 << 20):
@@ -298,13 +335,17 @@ class H(editor.H):
                 if not any(p.suffix.lower() in VIDEO_EXT for p in (DATA / "raw" / trip).rglob("*")):
                     raise ValueError("add some clips first")
                 mt, m = DATA / "music" / trip, DATA / "music"
-                if not (mt.exists() and any(p.suffix.lower() in AUDIO_EXT for p in mt.iterdir())) and not default_song():
-                    raise ValueError("add a song first")
                 link = str(body.get("link") or "").strip()
+                ref_music = bool(body.get("ref_music"))
+                rd = DATA / "reference" / trip
+                has_ref = bool(link) or (rd.exists() and any(p.suffix.lower() in VIDEO_EXT for p in rd.iterdir()))
+                own_song = mt.exists() and any(p.suffix.lower() in AUDIO_EXT for p in mt.iterdir())
+                if not (ref_music and has_ref) and not own_song and not default_song():
+                    raise ValueError("add a song first")
                 if link and not re.match(r"^https?://\S+$", link):
                     raise ValueError("that doesn't look like a link")
                 write_job(trip, state="queued", step="reference", msg="Starting...", title=body.get("title") or trip, error=None)
-                threading.Thread(target=make_reel, args=(trip, link, body.get("length")), daemon=True).start()
+                threading.Thread(target=make_reel, args=(trip, link, body.get("length"), ref_music), daemon=True).start()
                 return self.send_json(dict(ok=True, trip=trip))
             if u.path == "/api/delete":
                 trip = slug(q.get("trip", ""))

@@ -268,21 +268,19 @@ def write_fcpxml(timeline, music, out, name="ReelLab"):
     out.write_text(xml, encoding="utf-8")
 
 
-def render_preview(timeline, music, lut, out):
+def render_preview(timeline, music, lut, out, adjust=None, music_start=0.0):
+    """Renders the reel with every clip's effect, speed, flash and text plus the reel adjustments (fx.py)."""
+    import fx
     tmp = OUTDIR / "_parts"
     tmp.mkdir(parents=True, exist_ok=True)
-    vf_base = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-               f"fps={FPS},setsar=1")
-    if lut:
-        lut_path = str(Path(lut).resolve()).replace("\\", "/").replace(":", "\\:")
-        vf_base += f",lut3d='{lut_path}'"
     parts = []
     for i, c in enumerate(timeline):
         p = tmp / f"p{i:03d}.mp4"
-        vf = vf_base + (",eq=saturation=1.08:contrast=1.04" if c["hero"] else "")
+        n = max(1, round(c["dur"] * FPS))
         cmd = ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{c['src_in']:.3f}",
-               "-i", c["file"], "-t", f"{c['dur']:.3f}", "-an", "-vf", vf,
-               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", str(p)]
+               "-t", f"{fx.src_len(c) + 0.5:.3f}", "-i", c["file"], "-an",
+               "-vf", fx.clip_vf(c, W, H, FPS, lut, adjust, tmp), "-frames:v", str(n),
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", str(FPS), str(p)]
         subprocess.run(cmd, check=True)
         parts.append(p)
         print(f"  rendered {i+1}/{len(timeline)}", end="\r")
@@ -290,7 +288,7 @@ def render_preview(timeline, music, lut, out):
     lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in parts), encoding="utf-8")
     total = timeline[-1]["rec_in"] + timeline[-1]["dur"]
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
-                    "-i", str(lst), "-i", str(music), "-map", "0:v", "-map", "1:a",
+                    "-i", str(lst), "-ss", f"{music_start:.3f}", "-i", str(music), "-map", "0:v", "-map", "1:a",
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                     "-af", f"afade=t=out:st={max(0, total-1.0):.2f}:d=1",
                     "-t", f"{total:.3f}", "-movflags", "+faststart", str(out)], check=True)
@@ -358,17 +356,20 @@ def main():
     else:
         print("2/4 reading the beat..."); slots, tempo, beats = beat_slots(music, length)
     print("3/4 building timeline..."); tl = assign(shots, slots)
+    import fx
+    fx.auto_fx(tl, style, beats)               # effects in the spirit of the reference (editable later)
+    adjust = fx.default_adjust(style)
     name = a.trip.capitalize() if a.trip else "ReelLab"
     write_fcpxml(tl, music, OUTDIR / "reel_timeline.fcpxml", name=name)
     print("  wrote output\\reel_timeline.fcpxml")
     # editable copy of the cut for editor.py (open it there to swap / trim / reorder shots)
     (OUTDIR / "timeline.json").write_text(json.dumps(dict(
-        name=name, music=str(music), lut=str(lut) if lut else None, fps=FPS,
+        name=name, music=str(music), lut=str(lut) if lut else None, fps=FPS, adjust=adjust,
         tempo=round(tempo, 1), beats=beats, clips=tl), indent=1))
     print("  wrote output\\timeline.json  (python editor.py to edit it)")
     if not a.no_preview:
         print("4/4 rendering preview (slow on integrated graphics - be patient)...")
-        render_preview(tl, music, lut, OUTDIR / "reel_preview.mp4")
+        render_preview(tl, music, lut, OUTDIR / "reel_preview.mp4", adjust)
         print("\n  wrote output\\reel_preview.mp4")
     print("Done.")
 

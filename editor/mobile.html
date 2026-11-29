@@ -74,6 +74,16 @@ input[type=range]{width:100%;accent-color:var(--acc);height:32px}
 .grid button span{position:absolute;right:5px;bottom:4px;font-size:11px;font-weight:700;text-shadow:0 1px 3px #000}
 .row{display:flex;justify-content:space-between;color:var(--dim);font-size:13px}
 .toast{position:fixed;left:50%;top:calc(14px + var(--safeT));transform:translateX(-50%);background:#222;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:30;display:none;max-width:90vw}
+.lbl{color:var(--dim);font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 6px}
+.hs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.hs::-webkit-scrollbar{display:none}
+.hs .chip{flex:none;padding:7px 12px;font-size:13px}
+.clip b{position:absolute;right:4px;top:3px;font-size:9px;font-weight:800;background:var(--acc);color:#111;border-radius:5px;padding:1px 4px}
+.clip i{position:absolute;left:4px;top:3px;font-size:9px;font-weight:800;color:#fff;font-style:normal;text-shadow:0 1px 3px #000}
+.warn{background:#2b2306;border:1px solid #5b4a0c;color:#ffe27a;border-radius:var(--r);padding:12px 14px;font-size:13px;margin-bottom:12px}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
+.sw input{width:22px;height:22px;accent-color:var(--acc)}
+#s-done{padding-bottom:calc(250px + var(--safeB))}
+.vig{position:relative}.vig.on::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 30px rgba(0,0,0,.75)}
 svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 </style>
 </head>
@@ -103,7 +113,8 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-l
     <input class="field" id="link" inputmode="url" placeholder="Paste an Instagram / YouTube link" autocomplete="off">
     <button class="link" onclick="$('#refFile').click()">or upload the reference video</button>
     <input type="file" id="refFile" accept="video/*" hidden>
-    <div class="files" id="refInfo">Its pacing, beat and colour are copied. Leave empty for a default style.</div>
+    <div class="files" id="refInfo">Its pacing, beat, colour and effects are copied. Leave empty for a default style.</div>
+    <label class="sw" id="refMusicRow" style="display:none;margin-top:8px"><span>Use the reference's music<br><span class="files" style="margin:0">Cut on its real beat. Post it with Instagram's "Use audio".</span></span><input type="checkbox" id="refMusic" checked></label>
   </div></div></div>
   <div class="card"><div class="step"><div class="num" id="n2">2</div><div style="flex:1">
     <h2>Your clips</h2>
@@ -138,9 +149,11 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-l
   <div class="bar">
     <button class="icon" onclick="leaveEdit()" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
     <div class="t" id="edTitle"></div>
+    <button class="icon" onclick="openAdj()" aria-label="Adjust colour"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg></button>
     <button class="icon" id="undo" onclick="undo()" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button>
   </div>
-  <div class="stage"><video id="vid" playsinline controls preload="metadata"></video></div>
+  <div class="stage"><div class="vig" id="vigBox"><video id="vid" playsinline controls preload="metadata"></video></div></div>
+  <div class="warn" id="edWarn" style="display:none"></div>
   <div class="row"><span id="edInfo"></span><button class="link" style="padding:0" onclick="playAll()">Play edit</button></div>
   <div class="tl" id="strip"></div>
   <div id="clipTools">
@@ -152,6 +165,12 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-l
     </div>
     <div class="row"><span>Which part of the shot</span><span id="inLbl"></span></div>
     <input type="range" id="inR" step="0.033" oninput="slide(this.value)" onchange="commitSlide()">
+    <div class="lbl">Effect</div>
+    <div class="hs" id="fxChips"></div>
+    <div class="lbl">Cut &amp; speed</div>
+    <div class="hs" id="spChips"></div>
+    <div class="lbl">Text on this shot</div>
+    <input class="field" id="txt" maxlength="40" placeholder="e.g. NO DAYS OFF" autocomplete="off" onchange="setText(this.value)">
   </div>
   <div class="dock"><button class="btn" id="done" onclick="finish()">Save &amp; render</button></div>
 </section>
@@ -161,11 +180,29 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-l
   <div class="bar"><button class="icon" onclick="go('#home')" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><div class="t" id="doneTitle">Your reel</div></div>
   <div class="stage"><video id="final" playsinline controls></video></div>
   <div id="renderBox" class="card" style="display:none"><div class="step" style="align-items:center"><div class="spin"></div><div id="renderMsg">Rendering...</div></div></div>
+  <div class="warn" id="doneWarn" style="display:none"><b>This video has the reference reel's music.</b> Keep it to check the edit. To post:
+    save the version <b>without sound</b>, open the reference reel in Instagram, tap its audio &rarr; <b>Use audio</b>, and add this video.
+    Uploading someone else's song can get your reel muted or taken down.</div>
   <div class="dock" style="display:grid;gap:10px">
     <button class="btn" id="saveBtn" onclick="saveToPhone()"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Save to phone</button>
+    <button class="btn sec" id="saveSilent" style="display:none" onclick="saveToPhone(true)">Save without sound (for posting)</button>
     <button class="btn sec" onclick="go('#edit/'+S.trip)">Edit timeline</button>
   </div>
 </section>
+
+<!-- adjustments sheet (whole reel) -->
+<div class="sheet" id="adj" onclick="if(event.target===this)closeAdj()"><div class="in">
+  <div class="bar"><div class="t">Adjust the whole reel</div><button class="icon" onclick="closeAdj()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+  <label class="sw"><span>Reference colour grade</span><input type="checkbox" data-a="grade"></label>
+  <div class="row"><span>Brightness</span><span data-v="brightness"></span></div><input type="range" data-a="brightness" min="-0.3" max="0.3" step="0.01">
+  <div class="row"><span>Contrast</span><span data-v="contrast"></span></div><input type="range" data-a="contrast" min="0.5" max="2" step="0.01">
+  <div class="row"><span>Saturation</span><span data-v="saturation"></span></div><input type="range" data-a="saturation" min="0" max="2.5" step="0.01">
+  <div class="row"><span>Warmth</span><span data-v="warmth"></span></div><input type="range" data-a="warmth" min="-1" max="1" step="0.01">
+  <div class="row"><span>Film grain</span><span data-v="grain"></span></div><input type="range" data-a="grain" min="0" max="40" step="1">
+  <label class="sw"><span>Vignette</span><input type="checkbox" data-a="vignette"></label>
+  <button class="btn sec" style="margin-top:10px" onclick="resetAdj()">Reset</button>
+  <p class="files">Preview is approximate; Save &amp; render bakes it in exactly.</p>
+</div></div>
 
 <!-- swap sheet -->
 <div class="sheet" id="swap" onclick="if(event.target===this)closeSwap()"><div class="in">
@@ -248,6 +285,7 @@ function newScreen() {
   $("#clipInfo").textContent = "Pick as many as you like.";
   $("#refInfo").textContent = "Its pacing, beat and colour are copied. Leave empty for a default style.";
   $("#songInfo").textContent = S.defaultSong ? `Or leave it: your computer's song (${S.defaultSong}) is used.` : "Use music you're allowed to post.";
+  $("#refMusic").checked = true;
   $("#upProg").style.display = "none"; $("#make").disabled = false; marks();
   if (S.defaultSong === undefined)        // opened straight here (refresh, or a link shared into the app)
     api("/api/reels").then(j => { S.defaultSong = j.default_song || null; if (!S.files.song && S.defaultSong) $("#songInfo").textContent = `Or leave it: your computer's song (${S.defaultSong}) is used.`; marks(); }).catch(() => {});
@@ -255,14 +293,22 @@ function newScreen() {
 const mb = n => (n / 1048576).toFixed(n > 1048576 * 100 ? 0 : 1) + " MB";
 $("#clips").onchange = e => { S.files.clips = [...e.target.files]; const t = S.files.clips.reduce((a, f) => a + f.size, 0);
   $("#clipInfo").textContent = S.files.clips.length ? `${S.files.clips.length} videos, ${mb(t)}` : "Pick as many as you like."; marks(); };
-$("#song").onchange = e => { S.files.song = e.target.files[0] || null; $("#songInfo").textContent = S.files.song ? S.files.song.name : ""; marks(); };
+$("#song").onchange = e => { S.files.song = e.target.files[0] || null; $("#songInfo").textContent = S.files.song ? S.files.song.name : "";
+  if (S.files.song) $("#refMusic").checked = false;      // your own song wins over the reference's music
+  marks(); };
 $("#refFile").onchange = e => { S.files.ref = e.target.files[0] || null; if (S.files.ref) { $("#link").value = ""; $("#refInfo").textContent = "Reference: " + S.files.ref.name; } marks(); };
 $("#link").oninput = marks;
+$("#refMusic").onchange = marks;
+const refMusicOn = () => !!($("#link").value.trim() || S.files.ref) && $("#refMusic").checked;
 $("#len").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; S.len = b.dataset.v; [...$("#len").children].forEach(c => c.classList.toggle("on", c === b)); };
 function marks() {
-  $("#n1").classList.toggle("done", !!($("#link").value.trim() || S.files.ref));
+  const hasRef = !!($("#link").value.trim() || S.files.ref);
+  $("#n1").classList.toggle("done", hasRef);
+  $("#refMusicRow").style.display = hasRef ? "flex" : "none";
   $("#n2").classList.toggle("done", S.files.clips.length > 0);
-  $("#n3").classList.toggle("done", !!(S.files.song || S.defaultSong));
+  $("#n3").classList.toggle("done", !!(S.files.song || S.defaultSong || refMusicOn()));
+  if (refMusicOn() && !S.files.song) $("#songInfo").textContent = "Not needed: the reference's music is used.";
+  else if (!S.files.song) $("#songInfo").textContent = S.defaultSong ? `Or leave it: your computer's song (${S.defaultSong}) is used.` : "Use music you're allowed to post.";
 }
 function upload(trip, kind, file, done, total) {
   return new Promise((res, rej) => {
@@ -277,7 +323,7 @@ function upload(trip, kind, file, done, total) {
 async function make() {
   const link = $("#link").value.trim();
   if (!S.files.clips.length) return toast("Choose your clips first");
-  if (!S.files.song && !S.defaultSong) return toast("Choose a song first");
+  if (!S.files.song && !S.defaultSong && !refMusicOn()) return toast("Choose a song first");
   if (link && !/^https?:\/\/\S+$/.test(link)) return toast("That link doesn't look right");
   const d = new Date(), title = "Reel " + d.toLocaleDateString(undefined, {day: "numeric", month: "short"}) + " " + d.toTimeString().slice(0, 5);
   const trip = "reel_" + d.toISOString().slice(0, 19).replace(/\D/g, "");
@@ -291,7 +337,7 @@ async function make() {
       await upload(trip, kind, f, done, total); done += f.size;
     }
     $("#make").textContent = "Starting...";
-    await api(`/api/make?trip=${enc(trip)}`, {link: S.files.ref ? "" : link, length: S.len || null, title});
+    await api(`/api/make?trip=${enc(trip)}`, {link: S.files.ref ? "" : link, length: S.len || null, title, ref_music: refMusicOn() && !S.files.song});
     go("#job/" + trip);
   } catch (e) { toast(e.message, 5000); $("#make").disabled = false; }
   $("#make").textContent = "Make my reel";
@@ -319,19 +365,65 @@ function jobScreen(trip) {
 
 /* ---------- timeline editor ---------- */
 const thumbUrl = (trip, file, t) => `/thumb?trip=${enc(trip)}&file=${enc(file)}&t=${(Math.round(t * 4) / 4).toFixed(2)}`;
-const proxyUrl = c => `/proxy?trip=${enc(S.trip)}&file=${enc(c.file)}&t=${c.src_in.toFixed(3)}&dur=${c.dur.toFixed(3)}&hero=${c.hero ? 1 : 0}`;
+const proxyUrl = c => `/proxy?trip=${enc(S.trip)}&file=${enc(c.file)}&t=${c.src_in.toFixed(3)}&dur=${c.dur.toFixed(3)}&hero=${c.hero ? 1 : 0}`
+  + `&fx=${enc(c.fx || "")}&flash=${c.flash ? 1 : 0}&speed=${c.speed || 1}&text=${enc(c.text || "")}&grade=${adj().grade ? 1 : 0}`;
+const EFFECTS = [["", "None"], ["zoom", "Slow zoom"], ["punch", "Punch in"], ["shake", "Shake"], ["rgb", "RGB split"], ["bw", "Black & white"], ["negative", "Negative"]];
+const FX_TAG = {zoom: "ZM", punch: "PU", shake: "SH", rgb: "RGB", bw: "BW", negative: "NEG"};
+const ADJ0 = {grade: true, brightness: 0, contrast: 1, saturation: 1, warmth: 0, grain: 0, vignette: false};
+const adj = () => (S.tl && (S.tl.adjust = Object.assign({}, ADJ0, S.tl.adjust || {}))) || ADJ0;
+const speedOf = c => +(c.speed || 1);
+function setFx(v) { const c = S.tl.clips[S.sel]; if ((c.fx || "") === v) return; snap(); c.fx = v; drawStrip(); select(S.sel); }
+function setFlash() { const c = S.tl.clips[S.sel]; snap(); c.flash = !c.flash; drawStrip(); select(S.sel); }
+function setSpeed(v) {
+  const c = S.tl.clips[S.sel]; if (speedOf(c) === v) return;
+  const lo = c.shot_start ?? 0, hi = c.shot_end ?? (c.src_in + c.dur * speedOf(c));
+  if (hi - lo < c.dur * v - 0.01) return toast("This shot is too short to play that fast");
+  snap(); c.speed = v;
+  if (c.src_in + c.dur * v > hi) c.src_in = +Math.max(lo, hi - c.dur * v).toFixed(3);   // keep the clip inside its shot
+  drawStrip(); select(S.sel);
+}
+function setText(v) { const c = S.tl.clips[S.sel]; v = v.trim(); if ((c.text || "") === v) return; snap(); c.text = v; drawStrip(); select(S.sel); }
+function clipTools(c) {
+  $("#fxChips").innerHTML = EFFECTS.map(([k, l]) => `<button class="chip${(c.fx || "") === k ? " on" : ""}" onclick="setFx('${k}')">${l}</button>`).join("");
+  $("#spChips").innerHTML = `<button class="chip${c.flash ? " on" : ""}" onclick="setFlash()">Flash on cut</button>`
+    + [[0.5, "Slow-mo 0.5x"], [1, "1x"], [1.5, "1.5x"], [2, "2x"]].map(([v, l]) => `<button class="chip${speedOf(c) === v ? " on" : ""}" onclick="setSpeed(${v})">${l}</button>`).join("");
+  $("#txt").value = c.text || "";
+}
+/* reel-wide adjustments: previewed live with CSS, baked in by the render */
+function adjPreview() {
+  const a = adj(), v = $("#vid");
+  v.style.filter = `brightness(${1 + a.brightness * 1.6}) contrast(${a.contrast}) saturate(${a.saturation}) sepia(${Math.max(0, a.warmth) * 0.35}) hue-rotate(${Math.min(0, a.warmth) * 18}deg)`;
+  $("#vigBox").classList.toggle("on", !!a.vignette);
+}
+function openAdj() {
+  const a = adj();
+  document.querySelectorAll("#adj [data-a]").forEach(el => { const k = el.dataset.a; if (el.type === "checkbox") el.checked = !!a[k]; else el.value = a[k]; });
+  adjLabels(); $("#adj").classList.add("on"); S.adjSnap = false;
+}
+function adjLabels() { const a = adj(); document.querySelectorAll("#adj [data-v]").forEach(el => { const k = el.dataset.v, x = +a[k]; el.textContent = k === "grain" ? x : (x >= 0 && k !== "contrast" && k !== "saturation" ? "+" : "") + x.toFixed(2); }); }
+document.querySelectorAll("#adj [data-a]").forEach(el => el.addEventListener("input", () => {
+  if (!S.adjSnap) { snap(); S.adjSnap = true; }
+  const a = adj(), k = el.dataset.a; a[k] = el.type === "checkbox" ? el.checked : +el.value;
+  adjLabels(); adjPreview();
+  if (k === "grade") select(S.sel);      // the grade is part of the clip previews
+}));
+function closeAdj() { $("#adj").classList.remove("on"); }
+function resetAdj() { snap(); S.tl.adjust = Object.assign({}, ADJ0); openAdj(); adjPreview(); select(S.sel); }
 async function editScreen(trip) {
   S.trip = trip; show("edit");
   try { const j = await api(`/api/timeline?trip=${enc(trip)}`); S.tl = j.timeline; S.shots = j.shots; S.hasVideo = j.has_preview; }
   catch (e) { return toast(e.message); }
-  S.sel = 0; S.hist = []; $("#edTitle").textContent = S.tl.name || trip;
-  drawStrip(); select(0, false);
+  S.sel = 0; S.hist = []; S.dirty = false; $("#edTitle").textContent = S.tl.name || trip;
+  const w = $("#edWarn");
+  w.style.display = S.tl.music_source === "reference" ? "block" : "none";
+  w.textContent = "Music: the reference reel's soundtrack. Fine for checking the edit; to post, use Instagram's \"Use audio\" on that reel and upload this without sound.";
+  drawStrip(); select(0, false); adjPreview();
   if (S.hasVideo) { $("#vid").src = `/preview?trip=${enc(trip)}&v=${Date.now()}`; }
 }
 function total() { return S.tl.clips.reduce((a, c) => a + c.dur, 0); }
 function drawStrip() {
   const pxs = 110;
-  $("#strip").innerHTML = S.tl.clips.map((c, i) => `<div class="clip${i === S.sel ? " sel" : ""}" data-i="${i}" style="width:${Math.max(38, c.dur * pxs)}px;background-image:url('${thumbUrl(S.trip, c.file, c.src_in + c.dur / 2)}')"><span>${c.dur.toFixed(1)}s</span></div>`).join("");
+  $("#strip").innerHTML = S.tl.clips.map((c, i) => `<div class="clip${i === S.sel ? " sel" : ""}" data-i="${i}" style="width:${Math.max(38, c.dur * pxs)}px;background-image:url('${thumbUrl(S.trip, c.file, c.src_in + c.dur * speedOf(c) / 2)}')">${c.flash ? "<i>⚡</i>" : ""}${c.fx ? `<b>${FX_TAG[c.fx] || ""}</b>` : ""}<span>${c.dur.toFixed(1)}s${speedOf(c) !== 1 ? " · " + speedOf(c) + "x" : ""}${c.text ? " · T" : ""}</span></div>`).join("");
   $("#edInfo").textContent = `${S.tl.clips.length} clips · ${total().toFixed(1)} s`;
   $("#undo").disabled = !S.hist.length;
 }
@@ -340,15 +432,19 @@ function select(i, play = true) {
   S.sel = Math.max(0, Math.min(i, S.tl.clips.length - 1));
   document.querySelectorAll(".clip").forEach((el, k) => el.classList.toggle("sel", k === S.sel));
   const c = S.tl.clips[S.sel];
-  const lo = c.shot_start ?? 0, hi = Math.max(lo, (c.shot_end ?? c.src_in + c.dur) - c.dur);
+  const used = c.dur * speedOf(c);
+  const lo = c.shot_start ?? 0, hi = Math.max(lo, (c.shot_end ?? c.src_in + used) - used);
+  clipTools(c);
   $("#inR").min = lo; $("#inR").max = hi; $("#inR").value = c.src_in; $("#inR").disabled = hi - lo < 0.05;
   $("#inLbl").textContent = `${c.src_in.toFixed(1)} s`;
   $("#tLeft").disabled = S.sel === 0; $("#tRight").disabled = S.sel === S.tl.clips.length - 1;
   document.querySelector(`.clip[data-i="${S.sel}"]`)?.scrollIntoView({inline: "center", block: "nearest", behavior: "smooth"});
   if (play) { S.playingAll = false; const v = $("#vid"); v.src = proxyUrl(c); v.loop = true; v.play().catch(() => {}); }
 }
-function snap() { S.hist.push(JSON.stringify(S.tl.clips)); if (S.hist.length > 50) S.hist.shift(); S.dirty = true; }
-function undo() { if (!S.hist.length) return; S.tl.clips = JSON.parse(S.hist.pop()); drawStrip(); select(Math.min(S.sel, S.tl.clips.length - 1)); }
+function snap() { S.hist.push(JSON.stringify({clips: S.tl.clips, adjust: adj()})); if (S.hist.length > 50) S.hist.shift(); S.dirty = true; drawUndo(); }
+function drawUndo() { $("#undo").disabled = !S.hist.length; }
+function undo() { if (!S.hist.length) return; const h = JSON.parse(S.hist.pop()); S.tl.clips = h.clips; S.tl.adjust = h.adjust;
+  drawStrip(); select(Math.min(S.sel, S.tl.clips.length - 1)); adjPreview(); }
 function move(d) { const j = S.sel + d; if (j < 0 || j >= S.tl.clips.length) return; snap(); const a = S.tl.clips; [a[S.sel], a[j]] = [a[j], a[S.sel]]; drawStrip(); select(j); }
 function del() { if (S.tl.clips.length < 2) return toast("A reel needs at least one clip"); snap(); S.tl.clips.splice(S.sel, 1); drawStrip(); select(Math.min(S.sel, S.tl.clips.length - 1)); }
 let slideSnap = false;
@@ -356,10 +452,11 @@ function slide(v) { if (!slideSnap) { snap(); slideSnap = true; } const c = S.tl
 function commitSlide() { slideSnap = false; drawStrip(); select(S.sel); }
 function openSwap() {
   const c = S.tl.clips[S.sel];
-  const fit = S.shots.filter(s => s.end - s.start >= c.dur - 0.01);
+  const used = c.dur * speedOf(c);
+  const fit = S.shots.filter(s => s.end - s.start >= used - 0.01);
   $("#pool").innerHTML = fit.slice(0, 120).map((s, i) => `<button data-i="${i}" style="background-image:url('${thumbUrl(S.trip, s.file, (s.start + s.end) / 2)}')"><span>${(s.end - s.start).toFixed(1)}s</span></button>`).join("") || `<p class="empty">No other shots are long enough.</p>`;
   $("#pool").onclick = e => { const b = e.target.closest("button"); if (!b) return; const s = fit[+b.dataset.i]; snap();
-    Object.assign(c, {file: s.file, shot_start: s.start, shot_end: s.end, src_in: +((s.start + s.end) / 2 - c.dur / 2).toFixed(3), src_fps: s.src_fps, w: s.w, h: s.h, score: s.score});
+    Object.assign(c, {file: s.file, shot_start: s.start, shot_end: s.end, src_in: +Math.max(s.start, (s.start + s.end) / 2 - used / 2).toFixed(3), src_fps: s.src_fps, w: s.w, h: s.h, score: s.score});
     closeSwap(); drawStrip(); select(S.sel); };
   $("#swap").classList.add("on");
 }
@@ -388,6 +485,13 @@ async function finish() {
 function doneScreen(trip) {
   S.trip = trip; show("done");
   const v = $("#final"), box = $("#renderBox");
+  $("#doneWarn").style.display = "none"; $("#saveSilent").style.display = "none";
+  api(`/api/timeline?trip=${enc(trip)}`).then(j => {
+    const ref = j.timeline.music_source === "reference";
+    $("#doneWarn").style.display = ref ? "block" : "none";
+    $("#saveSilent").style.display = ref ? "flex" : "none";
+    $("#saveBtn").lastChild.textContent = ref ? "Save with music (to check)" : "Save to phone";
+  }).catch(() => {});
   const load = () => { v.src = `/preview?trip=${enc(trip)}&v=${Date.now()}`; $("#saveBtn").disabled = false; };
   const tick = async () => {
     let r; try { r = await api("/api/status"); } catch (e) { return; }
@@ -398,10 +502,10 @@ function doneScreen(trip) {
   };
   tick(); S.poll = setInterval(tick, 1500);
 }
-function saveToPhone() {
-  const url = `${location.origin}/download?trip=${enc(S.trip)}`;
-  if (app && app.save) { app.save(url, `ReelLab_${S.trip}.mp4`); toast("Saving to your gallery..."); return; }
-  const a = document.createElement("a"); a.href = url; a.download = `ReelLab_${S.trip}.mp4`; document.body.appendChild(a); a.click(); a.remove();
+function saveToPhone(silent = false) {
+  const url = `${location.origin}/download?trip=${enc(S.trip)}${silent ? "&silent=1" : ""}`, name = `ReelLab_${S.trip}${silent ? "_no_sound" : ""}.mp4`;
+  if (app && app.save) { app.save(url, name); toast("Saving to your gallery..."); return; }
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
 
 /* start */

@@ -19,6 +19,7 @@ Machine: Windows laptop, Intel Iris Xe, no dedicated GPU. Keep renders at 1080x1
 
 ## Tools
 - `analyze_style.py` – pacing (shot lengths, cuts/s, intro speed), beat sync, colour look + stats, speech (faster-whisper), contact sheet per reference.
+- `fx.py` – effects (zoom, punch, shake, RGB split, B&W, negative, flash, speed, text) + reel adjustments; used by autocut, both editors and every render.
 - `autocut.py [--style] [--length N] [--lut x.cube] [--match-strength 0-1] [--no-preview]` – shot detection + scoring, beat-synced cuts, hero shot on the drop, FCPXML for Resolve + preview MP4. `--style` copies pacing and builds `output\match_reference.cube` (MKL colour transfer from my footage to the reference look).
 - `make_captions.py video [--burn] [--lang hi] [--words 3]` – faster-whisper subtitles.
 - `python -m yt_dlp` – download references (FETCH_REFS.bat).
@@ -29,4 +30,4 @@ Machine: Windows laptop, Intel Iris Xe, no dedicated GPU. Keep renders at 1080x1
 1. Run analyze_style.py, then LOOK at each `*_sheet.jpg`: note framing (wide vs close), text overlays, transitions, speed ramps, letterboxing, grain.
 2. Map what the numbers can't capture into changes: edit autocut.py (e.g. speed ramps, whip transitions), or build titles/overlays with HyperFrames.
 3. Run `autocut.py --style --no-preview` while iterating; full renders are slow here.
-4. Never put reference footage or audio into the output — copy style only.
+4. Never put reference footage into the output. Reference audio only through the opt-in "Use the reference's music" (phone app), which always shows the Instagram "Use audio" warning and offers a no-sound version to post.
