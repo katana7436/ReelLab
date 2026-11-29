@@ -126,6 +126,7 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-l
     <h2>Your clips</h2>
     <button class="btn sec" onclick="$('#clips').click()"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>Choose videos</button>
     <input type="file" id="clips" accept="video/*" multiple hidden>
+    <button class="btn sec" id="albumBtn" style="display:none;margin-top:8px" onclick="openAlbums()"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg>Use a whole album</button>
     <div class="files" id="clipInfo">Pick as many as you like.</div>
   </div></div></div>
   <div class="card"><div class="step"><div class="num" id="n3">3</div><div style="flex:1">
@@ -210,6 +211,13 @@ svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-l
   <p class="files">Preview is approximate; Save &amp; render bakes it in exactly.</p>
 </div></div>
 
+<!-- album sheet (Android app) -->
+<div class="sheet" id="albums" onclick="if(event.target===this)closeAlbums()"><div class="in">
+  <div class="bar"><div class="t">Pick an album</div><button class="icon" onclick="closeAlbums()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+  <p class="files" style="margin-top:0">Every video in it is sent to your computer.</p>
+  <div id="albumList"><div class="step" style="align-items:center;padding:20px 0"><div class="spin"></div><div>Reading your albums...</div></div></div>
+</div></div>
+
 <!-- swap sheet -->
 <div class="sheet" id="swap" onclick="if(event.target===this)closeSwap()"><div class="in">
   <div class="bar"><div class="t">Swap this shot</div><button class="icon" onclick="closeSwap()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
@@ -286,7 +294,8 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", 
 /* ---------- new reel ---------- */
 function newScreen() {
   show("new");
-  S.files = {clips: [], song: null, ref: null};
+  S.files = {clips: [], song: null, ref: null}; S.album = null;
+  $("#albumBtn").style.display = app && app.requestAlbums ? "flex" : "none";
   $("#link").value = S.sharedLink || ""; S.sharedLink = null; $("#clips").value = ""; $("#song").value = ""; $("#refFile").value = "";
   $("#clipInfo").textContent = "Pick as many as you like.";
   $("#refInfo").textContent = "Its pacing, beat and colour are copied. Leave empty for a default style.";
@@ -297,21 +306,53 @@ function newScreen() {
     api("/api/reels").then(j => { S.defaultSong = j.default_song || null; if (!S.files.song && S.defaultSong) $("#songInfo").textContent = `Or leave it: your computer's song (${S.defaultSong}) is used.`; marks(); }).catch(() => {});
 }
 const mb = n => (n / 1048576).toFixed(n > 1048576 * 100 ? 0 : 1) + " MB";
-$("#clips").onchange = e => { S.files.clips = [...e.target.files]; const t = S.files.clips.reduce((a, f) => a + f.size, 0);
-  $("#clipInfo").textContent = S.files.clips.length ? `${S.files.clips.length} videos, ${mb(t)}` : "Pick as many as you like."; marks(); };
+$("#clips").onchange = e => { S.files.clips = [...e.target.files]; clipSummary(); marks(); };
 $("#song").onchange = e => { S.files.song = e.target.files[0] || null; $("#songInfo").textContent = S.files.song ? S.files.song.name : "";
   if (S.files.song) $("#refMusic").checked = false;      // your own song wins over the reference's music
   marks(); };
 $("#refFile").onchange = e => { S.files.ref = e.target.files[0] || null; if (S.files.ref) { $("#link").value = ""; $("#refInfo").textContent = "Reference: " + S.files.ref.name; } marks(); };
 $("#link").oninput = marks;
 $("#refMusic").onchange = marks;
+/* ---------- whole album (Android app only: browsers can't see albums) ---------- */
+const gb = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : mb(n);
+function clipSummary() {
+  const t = S.files.clips.reduce((a, f) => a + f.size, 0), parts = [];
+  if (S.album) parts.push(`Album "${S.album.name}": ${S.album.count} videos, ${gb(S.album.bytes)}`);
+  if (S.files.clips.length) parts.push(`${S.files.clips.length} more videos, ${mb(t)}`);
+  $("#clipInfo").textContent = parts.join(" + ") || "Pick as many as you like.";
+}
+function openAlbums() {
+  $("#albumList").innerHTML = `<div class="step" style="align-items:center;padding:20px 0"><div class="spin"></div><div>Reading your albums...</div></div>`;
+  $("#albums").classList.add("on"); app.requestAlbums();
+}
+function closeAlbums() { $("#albums").classList.remove("on"); }
+window.onAlbums = r => {
+  if (r.error) { $("#albumList").innerHTML = `<p class="err" style="text-align:left">${esc(r.error)}</p>`; return; }
+  S.albumList = r.albums;
+  $("#albumList").innerHTML = (r.partial ? `<div class="warn">You allowed only some videos, so albums look smaller. To use whole albums: Settings > Apps > ReelLab > Permissions > Photos and videos > Allow all.</div>` : "")
+    + (r.albums.length ? r.albums.map((a, i) => `<button class="card reel" style="width:100%;text-align:left;margin-bottom:8px" data-i="${i}">
+        <div class="meta"><div class="n">${esc(a.name)}</div><div class="files" style="margin:0">${a.count} videos · ${gb(a.bytes)}</div></div>
+        <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>`).join("") : `<p class="empty">No videos on this phone.</p>`);
+};
+$("#albumList").onclick = e => { const b = e.target.closest("button[data-i]"); if (!b) return;
+  S.album = S.albumList[+b.dataset.i]; closeAlbums(); clipSummary(); marks();
+  if (S.album.bytes > 4 * 1073741824) toast(`That's ${gb(S.album.bytes)} to send - fine on Wi-Fi, slow from outside.`, 5000); };
+function uploadAlbum(trip, done, total) {
+  return new Promise((res, rej) => {
+    window.onAlbumProgress = p => { $("#upProg i").style.width = (100 * (done + p.done) / total) + "%";
+      $("#make").textContent = `Album: video ${Math.min(p.index + 1, p.count)} of ${p.count}...`; };
+    window.onAlbumDone = r => res(r);
+    window.onAlbumError = r => rej(new Error(r.error));
+    app.uploadAlbum(trip, S.album.id);
+  });
+}
 const refMusicOn = () => !!($("#link").value.trim() || S.files.ref) && $("#refMusic").checked;
 $("#len").onclick = e => { const b = e.target.closest(".chip"); if (!b) return; S.len = b.dataset.v; [...$("#len").children].forEach(c => c.classList.toggle("on", c === b)); };
 function marks() {
   const hasRef = !!($("#link").value.trim() || S.files.ref);
   $("#n1").classList.toggle("done", hasRef);
   $("#refMusicRow").style.display = hasRef ? "flex" : "none";
-  $("#n2").classList.toggle("done", S.files.clips.length > 0);
+  $("#n2").classList.toggle("done", S.files.clips.length > 0 || !!S.album);
   $("#n3").classList.toggle("done", !!(S.files.song || S.defaultSong || refMusicOn()));
   if (refMusicOn() && !S.files.song) $("#songInfo").textContent = "Not needed: the reference's music is used.";
   else if (!S.files.song) $("#songInfo").textContent = S.defaultSong ? `Or leave it: your computer's song (${S.defaultSong}) is used.` : "Use music you're allowed to post.";
@@ -328,16 +369,17 @@ function upload(trip, kind, file, done, total) {
 }
 async function make() {
   const link = $("#link").value.trim();
-  if (!S.files.clips.length) return toast("Choose your clips first");
+  if (!S.files.clips.length && !S.album) return toast("Choose your clips first");
   if (!S.files.song && !S.defaultSong && !refMusicOn()) return toast("Choose a song first");
   if (link && !/^https?:\/\/\S+$/.test(link)) return toast("That link doesn't look right");
   const d = new Date(), title = "Reel " + d.toLocaleDateString(undefined, {day: "numeric", month: "short"}) + " " + d.toTimeString().slice(0, 5);
   const trip = "reel_" + d.toISOString().slice(0, 19).replace(/\D/g, "");
   const all = [...S.files.clips.map(f => ["clip", f]), ...(S.files.song ? [["song", S.files.song]] : []), ...(S.files.ref ? [["reference", S.files.ref]] : [])];
-  const total = all.reduce((a, [, f]) => a + f.size, 0);
+  const total = all.reduce((a, [, f]) => a + f.size, 0) + (S.album ? S.album.bytes : 0);
   $("#make").disabled = true; $("#upProg").style.display = "block";
   try {
     let done = 0;
+    if (S.album) { await uploadAlbum(trip, 0, total); done += S.album.bytes; }
     for (const [i, [kind, f]] of all.entries()) {
       $("#make").textContent = `Sending ${i + 1} of ${all.length}...`;
       await upload(trip, kind, f, done, total); done += f.size;

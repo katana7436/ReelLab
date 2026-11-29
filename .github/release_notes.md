@@ -1,15 +1,16 @@
-**New: ReelLab on your phone (Android).** Paste a reel link (or share it from Instagram), pick your clips, and your PC makes the edit in that reel's style. The timeline then opens on the phone: move, swap, trim, render, save to Gallery.
+**New in 1.2**
+- **Whole album (Android):** "Use a whole album" picks an album on the phone and sends every video in it. Videos already on the computer are skipped, so re-sending is quick.
+- **iPhone:** open the address from START_PHONE in Safari > Share > **Add to Home Screen**. It runs full screen like an app, and "Save Video" puts the reel in Photos.
+- **From anywhere:** with free Tailscale on the computer and phone, use ReelLab away from home while your PC does the editing (see README > "Use it from anywhere").
 
-**Effects in the timeline.** Each shot has its effect (slow zoom, punch in, shake, RGB split, black & white, negative), flash on the cut, slow motion and text; the whole reel has grade, brightness, contrast, saturation, warmth, grain and vignette. ReelLab picks them from the reference's energy; change any of them on the phone or in the desktop editor.
-
-**Reference music.** With a reference link the reel is cut to that reel's soundtrack, so it lands on the same beats. Keep that version to check the edit; to post, save the version **without sound** and add the music in Instagram with **Use audio** on the reference reel.
+**Also in this app**
+- Paste a reel link (or share it from Instagram); your PC edits your clips in that reel's style: pacing, beat, colour and effects.
+- The timeline opens on the phone: move, swap, trim, each shot's effect (zoom, punch, shake, RGB split, B&W, negative), flash, slow motion, text, and the whole reel's look.
+- Option to cut to the reference's own music. Post the **no-sound** version and add the song in Instagram with **Use audio**.
 
 **Install**
-- **Computer** (does the editing): download `ReelLab-windows.zip` or `ReelLab-mac.zip`, extract, double-click `INSTALL`. Then double-click `START_PHONE` and keep it open; it shows a PIN.
-- **Phone**: download `ReelLab.apk` on the phone and open it (Android 8+; allow "install unknown apps" when asked). Same Wi-Fi as the computer, tap your computer, type the PIN.
-
-**Fixed**
-- Reference reels failed to download on a fresh install: `FETCH_REFS` now asks for a link, keeps the downloader up to date, and retries Instagram with your browser's login. Clear message when a reel can't be fetched.
-- The Windows installer could crawl for 20+ minutes on the FFmpeg download: it now uses a fast mirror, retries, and never reuses a half-finished download.
+- **Computer** (does the editing): download `ReelLab-windows.zip` or `ReelLab-mac.zip`, extract it, double-click `INSTALL`, then `START_PHONE` (keep it open; it shows a PIN).
+- **Android**: open `ReelLab.apk` on the phone (Android 8+). If 1.1 is installed, uninstall it first (new signature).
+- Phone and computer on the same Wi-Fi (or Tailscale). If Windows asks about the firewall, allow **Private networks** and make sure your home Wi-Fi is set to Private.
 
 Copy style only: never repost other people's videos or audio.

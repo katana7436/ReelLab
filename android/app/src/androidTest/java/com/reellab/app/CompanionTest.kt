@@ -15,6 +15,11 @@ import java.util.concurrent.TimeUnit
  */
 @RunWith(AndroidJUnit4::class)
 class CompanionTest {
+    @get:org.junit.Rule
+    val videos: androidx.test.rule.GrantPermissionRule =
+        if (android.os.Build.VERSION.SDK_INT >= 33) androidx.test.rule.GrantPermissionRule.grant(android.Manifest.permission.READ_MEDIA_VIDEO)
+        else androidx.test.rule.GrantPermissionRule.grant(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+
     private val host = "http://10.0.2.2:8770"
     private val pin: String = InstrumentationRegistry.getArguments().getString("pin") ?: "123456"
 
@@ -73,6 +78,32 @@ class CompanionTest {
         // a link shared from Instagram lands in the New reel form
         js(s2, "window.reellabShare('https://www.instagram.com/reel/TEST/')")
         waitFor("shared link in form", 10) { js(s2, "document.getElementById('link').value").contains("/reel/TEST/") }
+
+        // ---- whole album: two videos in "ReelLabTestAlbum" go to the PC; sending again skips them ----
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        for (n in listOf("album_a.mp4", "album_b.mp4")) {
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, n)
+                put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, "Movies/ReelLabTestAlbum")
+            }
+            val uri = ctx.contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)!!
+            ctx.contentResolver.openOutputStream(uri)!!.use { out -> assets.open(n).use { it.copyTo(out) } }
+        }
+        assertTrue("album button shown in the app", js(s2, "go('#new'); 1").isNotEmpty())
+        waitFor("album button", 10) { js(s2, "document.getElementById('albumBtn').style.display") == "flex" }
+        js(s2, "window._alb=null; window.onAlbumsOrig=window.onAlbums; window.onAlbums=r=>{window._alb=r; window.onAlbumsOrig(r)}; openAlbums(); 1")
+        waitFor("album list", 20) { js(s2, "JSON.stringify((window._alb&&window._alb.albums||[]).map(a=>a.name+':'+a.count))").contains("ReelLabTestAlbum:2") }
+        val id = js(s2, "window._alb.albums.find(a=>a.name==='ReelLabTestAlbum').id")
+        js(s2, "window._up=null; window.onAlbumDone=r=>window._up='done:'+r.sent+':'+r.skipped; window.onAlbumError=r=>window._up='error:'+r.error; ReelLabApp.uploadAlbum('albumtest','$id'); 1")
+        waitFor("album upload", 60) { js(s2, "String(window._up)").startsWith("done") || js(s2, "String(window._up)").startsWith("error") }
+        assertTrue("album upload: " + js(s2, "String(window._up)"), js(s2, "String(window._up)") == "done:2:0")
+        js(s2, "fetch('/api/reels').then(r=>r.json()).then(j=>window._n=(j.reels.find(x=>x.trip==='albumtest')||{}).clips); 1")
+        waitFor("PC has the 2 album videos", 10) { js(s2, "String(window._n)") == "2" }
+        js(s2, "window._up=null; ReelLabApp.uploadAlbum('albumtest','$id'); 1")
+        waitFor("second album upload", 30) { js(s2, "String(window._up)") != "null" }
+        assertTrue("re-sending skips: " + js(s2, "String(window._up)"), js(s2, "String(window._up)") == "done:0:2")
         s2.close()
     }
 }

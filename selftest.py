@@ -231,6 +231,9 @@ def companion(env, home):
                            "application/octet-stream")       # same clip again: answered without a dropped connection
         if st != 200 or not json.loads(body).get("skipped"):
             raise RuntimeError(f"re-upload: {st} {body[:200]}")
+        q = urllib.parse.urlencode(dict(trip="phone", kind="clip", name=clips[0].name, size=clips[0].stat().st_size))
+        if not json.loads(call("/api/has?" + q, cookie=ck)[2]).get("exists"):
+            raise RuntimeError("has-check: uploaded clip not found")
         song = home / "music" / "beat.wav"
         call(f"/api/upload?trip=phone&kind=song&name=beat.wav", song.read_bytes(), ck, "application/octet-stream")
         st, _, body = call("/api/make?trip=phone", json.dumps({"link": "", "length": 6}).encode(), ck)

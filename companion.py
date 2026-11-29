@@ -20,7 +20,7 @@ from urllib.parse import urlparse, parse_qs
 import editor
 from reellab_paths import ROOT, DATA, INSTALL_HINT
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 PORT, DISCOVERY_PORT = 8770, 8771
 MOBILE_UI = ROOT / "editor" / "mobile.html"
 CONF = DATA / "tools" / "companion.json"   # PIN + paired phones (per data folder, so tests never touch yours)
@@ -293,6 +293,13 @@ class H(editor.H):
                 return self.send_json(dict(error="not paired", pair=True), 401)
             if u.path == "/api/reels":
                 return self.send_json(dict(reels=reels(), default_song=default_song(), busy=JOB_LOCK.locked()))
+            if u.path == "/api/has":      # the app asks before sending a big file it may have sent already
+                kind = q.get("kind", "clip")
+                base = {"clip": "raw", "song": "music", "reference": "reference"}.get(kind)
+                if not base:
+                    raise ValueError(f"unknown upload kind {kind!r}")
+                f = DATA / base / slug(q.get("trip", "")) / safe_name(q.get("name", ""))
+                return self.send_json(dict(exists=f.exists() and f.stat().st_size == int(q.get("size", -1))))
             if u.path == "/api/job":
                 return self.send_json(read_job(slug(q.get("trip", ""))) or dict(state="new"))
             if u.path == "/download":

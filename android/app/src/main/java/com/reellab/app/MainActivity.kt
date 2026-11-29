@@ -73,6 +73,36 @@ class MainActivity : ComponentActivity() {
         fileCallback = null
     }
 
+    private val albums by lazy { Albums(this) }
+    @Volatile private var albumCancel = false
+
+    private val videoPermissions: Array<String> = when {
+        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    private fun hasFullVideoAccess() = checkSelfPermission(videoPermissions[0]) == PackageManager.PERMISSION_GRANTED
+    private fun hasAnyVideoAccess() = videoPermissions.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    private val askVideos = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { sendAlbums() }
+
+    /** Tells the page which albums there are: onAlbums({albums:[...], partial}) or onAlbums({error}). */
+    private fun sendAlbums() {
+        if (!hasAnyVideoAccess()) {
+            js("onAlbums", JSONObject().put("error", "ReelLab needs permission to see your videos. Allow it in Settings > Apps > ReelLab > Permissions."))
+            return
+        }
+        io.execute {
+            val r = try {
+                JSONObject().put("albums", albums.list()).put("partial", !hasFullVideoAccess())
+            } catch (e: Exception) { JSONObject().put("error", e.message ?: "can't read albums") }
+            main.post { js("onAlbums", r) }
+        }
+    }
+
+    private fun js(fn: String, arg: JSONObject) =
+        web.evaluateJavascript("window.$fn && window.$fn($arg)", null)
+
     private val askStorage = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val p = pendingSave; pendingSave = null
         if (ok && p != null) save(p.first, p.second) else if (p != null) toast("Allow storage to save the reel")
@@ -344,6 +374,36 @@ class MainActivity : ComponentActivity() {
         }
         @JavascriptInterface fun save(url: String, name: String) { main.post { this@MainActivity.save(url, name) } }
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
+
+        /** Asks for video permission if needed, then answers with window.onAlbums(...). */
+        @JavascriptInterface fun requestAlbums() {
+            main.post { if (hasAnyVideoAccess()) sendAlbums() else askVideos.launch(videoPermissions) }
+        }
+        /** Uploads every video of one album; reports window.onAlbumProgress / onAlbumDone / onAlbumError. */
+        @JavascriptInterface fun uploadAlbum(trip: String, bucketId: String) {
+            val b = base ?: return
+            albumCancel = false
+            val cookie = CookieManager.getInstance().getCookie(b)
+            io.execute {
+                try {
+                    var lastJs = 0L
+                    val (sent, skipped) = albums.upload(b, cookie, trip, bucketId, { albumCancel }) { done, total, i, n ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastJs > 250 || done == total) {
+                            lastJs = now
+                            val p = JSONObject().put("done", done).put("total", total).put("index", i).put("count", n)
+                            main.post { js("onAlbumProgress", p) }
+                        }
+                    }
+                    val r = JSONObject().put("sent", sent).put("skipped", skipped)
+                    main.post { js("onAlbumDone", r) }
+                } catch (e: Exception) {
+                    val r = JSONObject().put("error", e.message ?: "upload failed")
+                    main.post { js("onAlbumError", r) }
+                }
+            }
+        }
+        @JavascriptInterface fun cancelAlbum() { albumCancel = true }
     }
 
     private val LOADING = """<html><body style="background:#0b0b0c;color:#8d8d96;font:16px system-ui;display:flex;align-items:center;justify-content:center;height:90vh">Connecting to your computer...</body></html>"""
