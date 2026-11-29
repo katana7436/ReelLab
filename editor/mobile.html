@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#0b0b0d">
 <title>ReelLab</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ReelLab">
 <style>
 :root{--bg:#0b0b0d;--panel:#151518;--line:#26262b;--text:#f4f4f5;--dim:#9a9aa3;--acc:#ffd60a;--accT:#111;--bad:#ff5a4f;--ok:#4cd38a;
   --r:16px;--safeT:env(safe-area-inset-top);--safeB:env(safe-area-inset-bottom)}
@@ -492,7 +498,9 @@ function doneScreen(trip) {
     $("#saveSilent").style.display = ref ? "flex" : "none";
     $("#saveBtn").lastChild.textContent = ref ? "Save with music (to check)" : "Save to phone";
   }).catch(() => {});
-  const load = () => { v.src = `/preview?trip=${enc(trip)}&v=${Date.now()}`; $("#saveBtn").disabled = false; };
+  const load = () => { v.src = `/preview?trip=${enc(trip)}&v=${Date.now()}`; $("#saveBtn").disabled = false;
+    S.blobs = {};                                  // a new render: forget files fetched for the old one
+    if (!(app && app.save) && canShareFiles()) prefetch(`${location.origin}/download?trip=${enc(trip)}`, `ReelLab_${trip}.mp4`).catch(() => {}); };
   const tick = async () => {
     let r; try { r = await api("/api/status"); } catch (e) { return; }
     if (r.state === "running" && r.trip === trip) { box.style.display = "block"; $("#renderMsg").textContent = "Rendering your edit..."; $("#saveBtn").disabled = true; return; }
@@ -502,10 +510,29 @@ function doneScreen(trip) {
   };
   tick(); S.poll = setInterval(tick, 1500);
 }
+/* iPhone (and any browser with the share sheet): the video is fetched first, then "Save Video" puts it in Photos.
+   The share sheet must open right on a tap, so the file is fetched ahead of time and the tap only shares it. */
+const canShareFiles = () => !!(navigator.canShare && window.File && navigator.canShare({files: [new File([""], "x.mp4", {type: "video/mp4"})]}));
+S.blobs = {};
+function prefetch(url, name) {
+  if (S.blobs[url]) return S.blobs[url];
+  S.blobs[url] = fetch(url).then(r => { if (!r.ok) throw new Error("download failed"); return r.blob(); })
+    .then(b => new File([b], name, {type: "video/mp4"})).catch(e => { delete S.blobs[url]; throw e; });
+  S.blobs[url].then(f => { S.blobs[url].file = f; });
+  return S.blobs[url];
+}
 function saveToPhone(silent = false) {
   const url = `${location.origin}/download?trip=${enc(S.trip)}${silent ? "&silent=1" : ""}`, name = `ReelLab_${S.trip}${silent ? "_no_sound" : ""}.mp4`;
   if (app && app.save) { app.save(url, name); toast("Saving to your gallery..."); return; }
+  if (canShareFiles()) {
+    const p = prefetch(url, name);
+    if (p.file) { navigator.share({files: [p.file], title: name}).catch(e => { if (e.name !== "AbortError") toast(e.message); }); return; }
+    toast("Getting the video... tap Save again in a moment", 4000);
+    p.then(() => toast("Ready - tap Save again, then choose Save Video")).catch(e => toast(e.message));
+    return;
+  }
   const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  if (/iPhone|iPad/.test(navigator.userAgent)) toast("It goes to the Files app (Downloads). Open it there and tap Share > Save Video.", 6000);
 }
 
 /* start */

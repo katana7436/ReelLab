@@ -83,6 +83,25 @@ Phone and computer must be on the same Wi-Fi. Not found? Type the address the ST
 (e.g. `192.168.1.20:8770`). Office / hotel Wi-Fi often blocks devices from seeing each other: use your phone's hotspot instead.
 The app source is in `android/`; GitHub Actions builds it and tests it on an emulator (`.github/workflows/android.yml`).
 
+## iPhone
+There's no App Store app (that needs a Mac and a paid Apple developer account); the same app runs in Safari instead:
+1. Start **START_PHONE** on the computer. In Safari on the iPhone open the address it shows (e.g. `http://192.168.1.2:8770`).
+2. Tap **Share > Add to Home Screen**. ReelLab now opens full-screen from its own icon. Type the PIN once there.
+3. **Save to phone**: tap Save, wait a moment, tap Save again and choose **Save Video** (goes to Photos). Over plain
+   `http://` Safari puts it in the Files app instead: open it there, Share > Save Video.
+
+## Use it from anywhere (phone not at home)
+The computer still does the editing, so it must be on with START_PHONE running. Recommended: **Tailscale** (free; a private
+network between *your* devices, nothing is opened to the internet):
+1. Install Tailscale on the computer and on the phone (tailscale.com/download), log in to the same account on both.
+2. On the computer, once, in a terminal: `tailscale serve --bg 8770`. It prints an address like
+   `https://desktop-xyz.tail1234.ts.net` (if it asks, click its link to turn on HTTPS for your tailnet).
+3. On the phone (Tailscale switched on) open that address in Safari / type it in the Android app, PIN once, Add to Home Screen.
+   With this `https://` address the iPhone saves straight to Photos.
+
+Don't forward port 8770 on your router: the PIN is the only lock, and the whole internet could try it.
+Uploading clips over mobile data is slow (a 1-minute 4K clip is ~400 MB): pick fewer or shorter clips when away.
+
 ## Make a reel
 The commands below are for Windows. On a Mac use `.venv/bin/python` instead of `.\.venv\Scripts\python.exe`.
 

@@ -190,6 +190,8 @@ class MainActivity : ComponentActivity() {
         if (!s.startsWith("http://") && !s.startsWith("https://")) s = "http://$s"
         val u = try { Uri.parse(s) } catch (e: Exception) { return null }
         val host = u.host ?: return null
+        // https (e.g. a Tailscale "serve" address) uses its normal port; plain http defaults to ReelLab's 8770
+        if (u.port <= 0 && u.scheme == "https") return "https://$host"
         val port = if (u.port > 0) u.port else PORT
         return "${u.scheme}://$host:$port"
     }

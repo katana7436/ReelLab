@@ -274,6 +274,18 @@ class H(editor.H):
         try:
             if u.path in ("/", "/m", "/index.html"):
                 return self.send_file(MOBILE_UI, "text/html; charset=utf-8", cache=False)
+            # "Add to Home Screen" on iPhone / "Install app" in Chrome: name, icon, full-screen
+            if u.path == "/manifest.webmanifest":
+                return self.send_json(dict(name="ReelLab", short_name="ReelLab", start_url="/", scope="/",
+                                           display="standalone", background_color="#0b0b0d", theme_color="#0b0b0d",
+                                           icons=[dict(src=f"/icons/icon-{s}.png", sizes=f"{s}x{s}", type="image/png")
+                                                  for s in (192, 512)]))
+            if u.path.startswith("/icons/") and re.fullmatch(r"/icons/icon-\d+\.png", u.path):
+                f = ROOT / "editor" / u.path.lstrip("/")
+                if f.exists():
+                    return self.send_file(f, "image/png")
+            if u.path == "/apple-touch-icon.png":
+                return self.send_file(ROOT / "editor" / "icons" / "icon-180.png", "image/png")
             if u.path == "/api/hello":
                 return self.send_json(dict(app="ReelLab", version=VERSION, name=socket.gethostname(),
                                            paired=authorised(self)))
@@ -435,6 +447,12 @@ def discovery():
             time.sleep(1)
 
 
+def is_tailscale(ip):
+    """Tailscale gives every device an address in 100.64.0.0/10 that works from anywhere, privately."""
+    p = [int(x) for x in ip.split(".")]
+    return p[0] == 100 and 64 <= p[1] <= 127
+
+
 def lan_ips():
     ips = set()
     try:
@@ -476,9 +494,14 @@ def main():
     print("=" * 52)
     print("  ReelLab for phone is running")
     print(f"  PIN:  {conf['pin'][:3]} {conf['pin'][3:]}")
-    for ip in ([] if a.local else lan_ips()):
-        print(f"  address:  {ip}:{PORT}")
-    print("  Open the ReelLab app on your phone (same Wi-Fi).")
+    ips = [] if a.local else lan_ips()
+    remote = [i for i in ips if is_tailscale(i)]
+    for ip in ips:
+        if not is_tailscale(ip) and not ip.startswith("172."):      # 172.x = Hyper-V / WSL, not your Wi-Fi
+            print(f"  address:  {ip}:{PORT}")
+    for ip in remote:
+        print(f"  from anywhere (Tailscale):  http://{ip}:{PORT}")
+    print("  Open the ReelLab app on your phone (same Wi-Fi), or on iPhone the address in Safari.")
     print("  Windows asks once to allow network access: choose Private networks.")
     print("  Keep this window open. Ctrl+C to stop.")
     print("=" * 52)
